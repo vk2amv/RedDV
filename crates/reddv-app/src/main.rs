@@ -885,9 +885,10 @@ fn main() {
     // Link prompts: `voice\en_gb.pcm` (speaker) and `voice\en_gb.ambe` (D-STAR modem), per user first, then beside reddv.exe.
     let mut voice = vec![dir.join("voice")];
     voice.extend(std::env::current_exe().ok().and_then(|e| e.parent().map(|d| d.join("voice"))));
-    if cfg!(debug_assertions) {
-        voice.push(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/voice"));
-    }
+    // Development builds also find the repository's prompts. Not compiled into
+    // release builds, which would otherwise contain the build's checkout path.
+    #[cfg(debug_assertions)]
+    voice.push(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/voice"));
     session.set_voice_dirs(&voice);
     let state: Shared = Arc::new(AppState {
         session: Mutex::new(session),

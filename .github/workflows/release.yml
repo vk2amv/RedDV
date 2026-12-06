@@ -1,0 +1,228 @@
+# RedDV release on GitHub: builds Windows and Linux from a version tag and
+# publishes them as a GitHub release.
+#
+#   tag vX.Y.Z             build, test and publish the GitHub release
+#   tag vX.Y.Z-<pre>       the same, as a pre-release (v0.2.0-rc1)
+#   manual run             build and test the chosen branch or tag (Actions >
+#                          Release); on a release tag it also publishes, as
+#                          the tag push would have
+#
+# Ordinary pushes and pull requests don't run anything here. This repository is
+# a push mirror of master and the tags from a private Forgejo, whose own
+# workflow (.forgejo/workflows/release.yml) builds the same tag into the Forgejo
+# release and the Harvey Labs APT repository. Both build with ci/build.sh in the
+# images pinned in ci/build-images.txt, with the toolchain in rust-toolchain.toml,
+# so the files here are the same as there.
+#
+# Needs secrets.REDDV_LISTS_TOKEN (the RedDV list service build token). The
+# release job uses the run's own GITHUB_TOKEN (contents: write). Actions are
+# pinned to full commit SHAs (the comment gives the version).
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') }}
+
+env:
+  TAURI_CLI_VERSION: 2.13.0
+  CARGO_HOME: /usr/local/cargo
+  RUSTUP_HOME: /usr/local/rustup
+  DEBIAN_FRONTEND: noninteractive
+
+jobs:
+  plan:
+    name: What to build
+    runs-on: ubuntu-24.04
+    outputs:
+      release: ${{ steps.what.outputs.release }}
+      tag: ${{ steps.what.outputs.tag }}
+      version: ${{ steps.what.outputs.version }}
+      deb_version: ${{ steps.what.outputs.deb_version }}
+      prerelease: ${{ steps.what.outputs.prerelease }}
+      matrix: ${{ steps.matrix.outputs.matrix }}
+      windows_image: ${{ steps.matrix.outputs.windows_image }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+
+      # A tag: ci/version.sh. Otherwise a development version from Cargo.toml
+      # and the commit (the files are for testing only).
+      - name: Version
+        id: what
+        run: |
+          set -euo pipefail
+          out=$(ci/version.sh "$GITHUB_REF")
+          if grep -qx 'release=true' <<< "$out"; then
+            echo "$out" | tee -a "$GITHUB_OUTPUT"
+          else
+            v=$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -n 1)+git${GITHUB_SHA::7}
+            { echo "release=false"; echo "version=$v"; echo "deb_version=$v-1"; } | tee -a "$GITHUB_OUTPUT"
+          fi
+
+      - name: Build matrix
+        id: matrix
+        run: |
+          set -euo pipefail
+          python3 - > matrix.json << 'PY'
+          import json
+          out = []
+          for line in open('ci/build-images.txt'):
+              f = line.split()
+              if f and not f[0].startswith('#'):
+                  out.append({'dist': f[0], 'suffix': f[1], 'image': f[2]})
+          print(json.dumps(out))
+          PY
+          echo "matrix=$(cat matrix.json)" | tee -a "$GITHUB_OUTPUT"
+          echo "windows_image=$(python3 -c 'import json; print([t["image"] for t in json.load(open("matrix.json")) if t["dist"] == "trixie"][0])')" | tee -a "$GITHUB_OUTPUT"
+
+  windows:
+    name: Windows
+    needs: plan
+    runs-on: ubuntu-24.04
+    # The trixie image of ci/build-images.txt, as on Forgejo
+    container: ${{ needs.plan.outputs.windows_image }}
+    env:
+      PATH: /usr/local/cargo/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+    defaults:
+      run:
+        shell: bash
+    steps:
+      # git first: without it, checkout falls back to a tarball with no history,
+      # and the builds take their timestamps from the last commit
+      - name: Build tools
+        run: |
+          apt-get -q update
+          apt-get -q install -y --no-install-recommends git ca-certificates curl build-essential pkg-config cmake \
+            mingw-w64 nsis python3
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+
+      - name: Trust the checkout (the container runs as another user)
+        run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
+
+      - name: Rust (rust-toolchain.toml) and tauri-cli
+        run: |
+          set -eu
+          curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y -q --profile minimal --default-toolchain none
+          rustup toolchain install
+          rustup target add x86_64-pc-windows-gnu
+          cargo install -q --locked tauri-cli --version "$TAURI_CLI_VERSION"
+
+      - name: Build
+        env:
+          VERSION: ${{ needs.plan.outputs.version }}
+          REDDV_LISTS_TOKEN: ${{ secrets.REDDV_LISTS_TOKEN }}
+        run: |
+          set -eu
+          if [ -z "$REDDV_LISTS_TOKEN" ]; then echo "the REDDV_LISTS_TOKEN secret is missing" >&2; exit 1; fi
+          ci/build.sh windows "$VERSION"
+          ls -l dist/
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: release-windows
+          path: dist/
+          if-no-files-found: error
+
+  package:
+    name: Linux (${{ matrix.dist }})
+    needs: plan
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.plan.outputs.matrix) }}
+    runs-on: ubuntu-24.04
+    container: ${{ matrix.image }}
+    env:
+      PATH: /usr/local/cargo/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+    defaults:
+      run:
+        shell: bash
+    steps:
+      # The same packages as the Forgejo build (prepare-image.sh there)
+      - name: Build tools
+        run: |
+          apt-get -q update
+          apt-get -q install -y --no-install-recommends git ca-certificates curl build-essential pkg-config cmake \
+            python3 dpkg-dev binutils libwebkit2gtk-4.1-dev libgtk-3-dev libsoup-3.0-dev \
+            libayatana-appindicator3-dev libasound2-dev
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+
+      - name: Trust the checkout (the container runs as another user)
+        run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
+
+      - name: Rust (rust-toolchain.toml)
+        run: |
+          set -eu
+          curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y -q --profile minimal --default-toolchain none
+          rustup toolchain install
+
+      - name: Test
+        # Once (on Debian 13): the tests don't depend on the distribution
+        if: matrix.dist == 'trixie'
+        run: ci/build.sh test
+
+      - name: Build the package
+        env:
+          VERSION: ${{ needs.plan.outputs.deb_version }}${{ matrix.suffix }}
+          REDDV_LISTS_TOKEN: ${{ secrets.REDDV_LISTS_TOKEN }}
+        run: |
+          set -eu
+          if [ -z "$REDDV_LISTS_TOKEN" ]; then echo "the REDDV_LISTS_TOKEN secret is missing" >&2; exit 1; fi
+          ci/build.sh deb "$VERSION"
+          ls -l dist/
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: release-${{ matrix.dist }}
+          path: dist/*.deb
+          if-no-files-found: error
+
+  release:
+    name: Publish the release
+    if: needs.plan.outputs.release == 'true'
+    needs: [plan, windows, package]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
+        with:
+          pattern: release-*
+          path: release
+          merge-multiple: true
+
+      - name: Create or update the GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ needs.plan.outputs.tag }}
+          VERSION: ${{ needs.plan.outputs.version }}
+          PRERELEASE: ${{ needs.plan.outputs.prerelease }}
+        run: |
+          set -euo pipefail
+          ci/release-notes.sh "$VERSION" > notes.md
+          # GitHub turns "~" in file names into "." (reddv_0.2.0-1~deb13_amd64.deb).
+          # Rename them the same way first, so SHA256SUMS lists the names people
+          # download, as on Forgejo.
+          cd release
+          for f in *~*; do [ -e "$f" ] && mv -- "$f" "${f//\~/.}"; done
+          sha256sum -- * | LC_ALL=C sort -k2 > ../SHA256SUMS
+          mv ../SHA256SUMS . && cat SHA256SUMS
+          flags=()
+          [ "$PRERELEASE" = true ] && flags+=(--prerelease)
+          if gh release view "$TAG" > /dev/null 2>&1; then
+            gh release upload "$TAG" ./* --clobber
+          else
+            gh release create "$TAG" ./* --verify-tag --title "RedDV $VERSION" --notes-file ../notes.md "${flags[@]}"
+          fi

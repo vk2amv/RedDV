@@ -69,7 +69,8 @@ cargo test --workspace
 | `crates/reddv-web` | Remote access: the HTTPS/WebSocket server, the browser console and the remote API. |
 | `ui/` | HTML, CSS and JavaScript front end, with no build step. |
 | `docs/` | Architecture, design decisions, the plugin protocol and the remote API. |
-| `packaging/` | Templates for the Windows zip and the Linux `.deb`. |
+| `packaging/` | The Windows zip and installer and Linux `.deb` scripts, and how releases are made. |
+| `ci/` | The release builds and version checks shared by the Forgejo and GitHub release workflows. |
 
 See [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) for how the pieces fit together, and [`docs/DECISIONS.md`](docs/DECISIONS.md) for why things work the way they do.
 

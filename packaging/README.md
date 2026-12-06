@@ -1,37 +1,71 @@
-# Packaging
+# Packaging and releases
 
-How the Windows zip and the Linux .deb are put together. The files here are the templates; `{VERSION}` and `{DATE}` are filled in for each release. A release workflow (installer, signed builds) will take this over.
+## Releasing
 
-Every build needs the list service token at compile time: export `REDDV_LISTS_TOKEN` before `cargo build`. It is never stored in the repository. To check it was built in, search the binary's bytes; `grep` on the exe gives false misses.
+**Every tag is published to users.** A pushed tag goes straight to the Harvey Labs APT repository, and machines with RedDV installed get it with their next `apt upgrade`.
 
-## Windows zip (`RedDV-<version>-windows.zip`)
+1. Set the version in the workspace `Cargo.toml` (`[workspace.package] version`), for example `0.2.0`, and merge that to `master`.
+2. Run the workflow by hand on `master` (Actions › Release › Run workflow). It builds and tests everything, including an upgrade from the published version, and publishes nothing.
+3. When that run is green, tag the commit `v0.2.0` and push the tag.
 
-1. Build: `touch crates/reddv-app/src/main.rs && cargo build --release --target x86_64-pc-windows-gnu -p reddv-app`. The touch is needed because the UI is embedded at compile time.
-2. Stage a folder `RedDV/` containing:
-   - `reddv.exe`;
-   - `WebView2Loader.dll`;
-   - `README.txt` from `windows/`, with `{VERSION}` and `{DATE}` filled in;
-   - `Data manager.cmd` from `windows/`;
-   - `LICENSE.txt` (`LICENSE` with CRLF line endings);
-   - `THIRD-PARTY-LICENSES.txt`, from `tools/third_party_licenses.py RedDV/THIRD-PARTY-LICENSES.txt`;
-   - `voice/` (`assets/voice/`: `en_gb.pcm`, `en_gb.ambe`, `en_GB.indx`, `README.md`);
-   - `plugins/`;
-3. Zip the `RedDV/` folder.
+A pre-release is tagged `v0.2.0-rc1` (or `-beta.2`, …). It goes through the same steps as version `0.2.0~rc1` and makes Forgejo and GitHub pre-releases. It reaches users too, because `0.2.0~rc1` is newer than `0.1.0`; `0.2.0` replaces it later.
 
-## Linux .deb (`reddv_<version>_amd64.deb`)
+On Forgejo, `.forgejo/workflows/release.yml`:
 
-Built on Debian 13 with `cargo build --release -p reddv-app`. Stage this tree under `reddv/`, then run `dpkg-deb --root-owner-group --build reddv`:
+1. **Windows:** cross-builds `reddv.exe`, the NSIS installer and the portable zip.
+2. **Linux:** builds a `.deb` per distribution (Debian 12 and 13, Ubuntu 22.04, 24.04 and 26.04), each in that release's own image. It validates each one and install-tests it, upgrading from the published version. Then it publishes the package to that distribution.
+3. **Verify:** installs every package from the repository on a clean container of its distribution.
+4. **The Forgejo release:** publishes the release with every file and `SHA256SUMS`.
 
-| Path | From |
+The push mirror sends the tag to GitHub, where `.github/workflows/release.yml` builds the same files and publishes the GitHub release.
+
+**What is checked:**
+- The workflows refuse any other tag, and a tag that doesn't match the `Cargo.toml` version (`ci/version.sh`).
+- A manual run on a branch builds development versions for testing, and publishes nothing.
+
+**A published version is used up.** A re-run of the tag builds the same files again, but a fixed commit makes different ones, which the repository refuses. If a run fails after publishing, or verify finds a broken package, fix it in a new version. Only the repository administrator can remove or roll back a package.
+
+**Same files on both sides:** Forgejo and GitHub build from the same commit, without exchanging any files. They match because:
+- both run `ci/build.sh` in the images pinned by digest in `ci/build-images.txt`;
+- both use the Rust toolchain in `rust-toolchain.toml`;
+- `ci/build.sh` dates every packed file from the commit and remaps build paths.
+
+**Changing the image or the toolchain changes the files,** so change them only for a new version. Release file names have `~` replaced by `.`, as GitHub requires.
+
+**Repository secrets.**
+
+On Forgejo:
+
+| Secret | For |
 |---|---|
-| `DEBIAN/control` | `debian/DEBIAN/control`. Version `{VERSION}`; `Depends` from `dpkg-shlibdeps` |
-| `opt/reddv/reddv` | the built binary, stripped |
-| `opt/reddv/voice/`, `opt/reddv/plugins/` | as for Windows |
-| `usr/bin/reddv` | `debian/usr/bin/reddv`, a wrapper (`REDDV_SAFE_GRAPHICS=1` turns off WebKit's GPU paths) |
-| `usr/share/applications/reddv.desktop`, `reddv-data.desktop` | `debian/usr/share/applications/` |
-| `usr/share/icons/hicolor/{32x32,128x128,256x256}/apps/reddv.png` | `crates/reddv-app/icons/` |
-| `usr/share/doc/reddv/README.txt` | `debian/README.txt` |
-| `usr/share/doc/reddv/THIRD-PARTY-LICENSES.txt` | `tools/third_party_licenses.py` (target `x86_64-unknown-linux-gnu`) |
-| `usr/share/doc/reddv/copyright` | `LICENSE` (from the next build on) |
+| `REDDV_LISTS_TOKEN` | the RedDV list service token, compiled into official builds |
+| `PUBLISHING_TOOLS_TOKEN` | reading the APT publishing tooling |
+| `PACKAGES_KEY` | the `reddv` publisher (publishing to the APT repository) |
 
-There is no `download-cache`: an installed copy fetches its lists online.
+On GitHub: `REDDV_LISTS_TOKEN` only.
+
+Both releases use the workflow's automatic token.
+
+## Building the packages by hand
+
+`ci/build.sh` runs the same builds as the release workflows (`ci/build.sh windows 0.2.0`, `ci/build.sh deb 0.2.0-1~deb13`). Underneath it are two scripts, which run from anywhere in the repository and write to `dist/`. They date every file from `SOURCE_DATE_EPOCH`, which defaults to the last commit's time, so the same commit always gives the same files. Without `REDDV_LISTS_TOKEN` in the environment, the build simply makes its lists from the public sources.
+
+**Windows** (cross-built on Linux with `mingw-w64`, `nsis` and `cargo install tauri-cli`):
+
+```sh
+(cd crates/reddv-app && cargo tauri build --target x86_64-pc-windows-gnu --bundles nsis)
+packaging/build-windows.sh 0.2.0      # RedDV-0.2.0-windows-x64.zip and -setup.exe
+```
+
+The installer installs for every user into `Program Files\RedDV`. It records `HKLM\Software\RedDV InstallDir` for plugin installers and creates an empty `plugins\` folder, which the uninstaller removes only when it is empty. It also adds a *RedDV Data manager* shortcut (`crates/reddv-app/windows/installer-hooks.nsh`).
+
+**Linux** (on the target distribution, with the WebKitGTK, GTK, libsoup and ALSA development packages):
+
+```sh
+cargo build --release -p reddv-app --features tauri/custom-protocol
+packaging/build-deb.sh 0.2.0-1~deb13
+```
+
+The package installs the program to `/opt/reddv`, with the `/usr/bin/reddv` wrapper (`REDDV_SAFE_GRAPHICS=1` turns off WebKit's GPU paths), menu entries, icons, the voice prompts, and `/usr/share/doc/reddv` holding `copyright` (the CPAL), `README.txt` and `THIRD-PARTY-LICENSES.txt`. `dpkg-shlibdeps` works out `Depends` on each distribution.
+
+Templates: `windows/` (zip `README.txt`, `Data manager.cmd`) and `debian/` (control file, wrapper, desktop entries, `README.txt`). `{VERSION}`, `{DATE}`, `{INSTALLED_SIZE}` and `{DEPENDS}` are filled in by the scripts.

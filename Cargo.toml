@@ -38,5 +38,7 @@ authors = ["Lindsay Harvey VK2AMV"]
 homepage = "https://reddv.harveylabs.net"
 
 [profile.release]
+# No symbol table: smaller files, and none of the build paths it names
+strip = "symbols"
 lto = true
 codegen-units = 1

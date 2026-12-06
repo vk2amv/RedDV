@@ -1,7 +1,7 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "RedDV",
-  "version": "0.1.0",
+  "mainBinaryName": "reddv",
   "identifier": "net.reddv.desktop",
   "build": {
     "frontendDist": "../../ui"
@@ -31,10 +31,31 @@
     "license": "CPAL-1.0",
     "licenseFile": "../../LICENSE",
     "homepage": "https://reddv.harveylabs.net",
-    "shortDescription": "Digital voice client for DMR, D-STAR, Fusion and NXDN",
-    "icon": ["icons/32x32.png", "icons/128x128.png", "icons/128x128@2x.png", "icons/icon.png", "icons/icon.ico"],
+    "shortDescription": "Digital voice for amateur radio: DMR, D-STAR, Fusion, NXDN, P25, M17 and analogue FM linking",
+    "icon": [
+      "icons/32x32.png",
+      "icons/128x128.png",
+      "icons/128x128@2x.png",
+      "icons/icon.png",
+      "icons/icon.ico"
+    ],
     "windows": {
-      "wix": { "language": "en-US" }
+      "webviewInstallMode": {
+        "type": "downloadBootstrapper"
+      },
+      "nsis": {
+        "installMode": "perMachine",
+        "installerHooks": "./windows/installer-hooks.nsh"
+      },
+      "wix": {
+        "language": "en-US"
+      }
+    },
+    "resources": {
+      "../../assets/voice/en_gb.pcm": "voice/en_gb.pcm",
+      "../../assets/voice/en_gb.ambe": "voice/en_gb.ambe",
+      "../../assets/voice/en_GB.indx": "voice/en_GB.indx",
+      "../../assets/voice/README.md": "voice/README.md"
     }
   }
 }

@@ -3,3 +3,4 @@
 *.download
 /crates/reddv-app/gen
 /.claude
+/dist

@@ -1,0 +1,487 @@
+# RedDV release: builds Windows and Linux, publishes the Linux packages to the
+# Harvey Labs APT repository, and makes the Forgejo release.
+#
+#   tag vX.Y.Z             a release: build and test; validate and install-test
+#                          each .deb (upgrading from the published version) and
+#                          publish it to its distribution; install it from the
+#                          repository on a clean container of every
+#                          distribution. The Forgejo release (installer, zip,
+#                          .debs, SHA256SUMS) is published at the end.
+#   tag vX.Y.Z-<pre>       a pre-release (v0.2.0-rc1, v0.2.0-beta.2): the same,
+#                          as version 0.2.0~rc1, and a Forgejo pre-release.
+#                          It is published: hosts with RedDV installed upgrade
+#                          to it, so tag only builds fit for users.
+#   manual run on a tag    the same as pushing that tag
+#   manual run on a branch build and test only, with a development version
+#                          (0.2.0+git20261207093000.abc1234-1~deb13); nothing
+#                          is published
+# Ordinary pushes run nothing. ci/version.sh refuses any other tag, and a tag
+# whose X.Y.Z isn't the workspace version in Cargo.toml.
+#
+# GitHub: the push mirror delivers master and the tags to github.com/vk2amv/RedDV,
+# where .github/workflows/release.yml builds the GitHub release from the same
+# tag. Both sides build with ci/build.sh in the images pinned in
+# ci/build-images.txt, with the toolchain in rust-toolchain.toml, so their files
+# are identical. Tag only commits on master: tags reach GitHub whatever the
+# branch.
+#
+# Every tag publishes, and a published version is used up: a re-run builds
+# from the tag's commit, and a fixed commit makes different files, which the
+# repository refuses. Run the workflow by hand on master before tagging, and
+# fix problems in a new version.
+#
+# The Debian packaging follows HARVEY-LABS-APT-PUBLISHING.md (per-distribution
+# builds); blocks marked "standard" are unchanged from the tooling's
+# templates/forgejo/build-and-publish-per-distribution.yml (v2.0.0).
+# Deviations from the template, as the specification asks them to be recorded:
+# - Tag and manual runs only (no master pushes): every build is a full Rust
+#   and WebKitGTK build on five distributions plus Windows.
+# - Build images pinned by digest (ci/build-images.txt), not the targets list's
+#   tags, so Forgejo and GitHub build the same bytes. The plan job checks that
+#   they are the same distributions and releases as the targets list.
+# - The verify job (specification section 14, step 8), which the
+#   per-distribution template doesn't have: after publishing, each package is
+#   installed from the repository on a stock image of its distribution.
+# - The Forgejo release (plan, the attach steps and finish).
+#
+# Needs:
+#   secrets.REDDV_LISTS_TOKEN        the RedDV list service build token
+#   secrets.PUBLISHING_TOOLS_TOKEN   read-only token for the publishing tooling repository
+#   secrets.PACKAGES_KEY             the reddv publisher key (publish)
+#   forgejo.token                    (automatic) the release and its files
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+
+concurrency:
+  group: release-${{ forgejo.ref }}
+  cancel-in-progress: false
+
+env:
+  # >>> standard: tooling
+  # The publishing tooling, pinned to a release tag AND its commit: a moved
+  # tag is refused. Update both together (HARVEY-LABS-APT-PUBLISHING.md §16).
+  HL_TOOLS_URL: https://forgejo.harvey.id.au/Lindsay/packages.harveylabs.net-publishing-specs.git
+  HL_TOOLS_REF: v2.0.0
+  HL_TOOLS_COMMIT: 74fb8b840f66daaffee26e3265c26233e498ac7d
+  HL_TOOLS: /tmp/hl-publishing
+  # <<< standard
+  # Release tags are v<version> (v0.2.0, v0.2.0-rc1); see ci/version.sh
+  TAG_PREFIX: v
+  # The distributions to build for; ci/build-images.txt pins their images
+  PACKAGE_DISTS: bookworm,trixie,jammy,noble,resolute
+  TAURI_CLI_VERSION: 2.13.0
+  DEBIAN_FRONTEND: noninteractive
+  CARGO_HOME: /usr/local/cargo
+  RUSTUP_HOME: /usr/local/rustup
+  PATH: /usr/local/cargo/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+
+jobs:
+  # >>> standard: targets
+  # The build matrix (distribution and image) from the tooling's targets list
+  targets:
+    runs-on: docker
+    container:
+      image: debian:13
+    outputs:
+      matrix: ${{ steps.targets.outputs.matrix }}
+    steps:
+      - name: Tools
+        run: apt-get -q update && apt-get -q install -y --no-install-recommends git ca-certificates
+      - name: Get the publishing tooling
+        env:
+          TOKEN: ${{ secrets.PUBLISHING_TOOLS_TOKEN }}
+        run: |
+          set -eu
+          # A clear message for a missing or unusable token (git would ask for a password)
+          export GIT_TERMINAL_PROMPT=0
+          TOKEN=$(printf '%s' "$TOKEN" | tr -d '[:space:]')
+          if [ -z "$TOKEN" ]; then echo "the PUBLISHING_TOOLS_TOKEN secret is missing" >&2; exit 1; fi
+          if ! git -c http.extraHeader="Authorization: token $TOKEN" ls-remote --exit-code "$HL_TOOLS_URL" "refs/tags/$HL_TOOLS_REF" > /dev/null; then
+            echo "cannot read $HL_TOOLS_REF of $HL_TOOLS_URL: PUBLISHING_TOOLS_TOKEN is wrong, expired or cut short, or its account cannot read that repository" >&2
+            exit 1
+          fi
+          git init -q "$HL_TOOLS"
+          git -C "$HL_TOOLS" -c http.extraHeader="Authorization: token $TOKEN" fetch -q --depth 1 "$HL_TOOLS_URL" "refs/tags/$HL_TOOLS_REF"
+          got=$(git -C "$HL_TOOLS" rev-parse 'FETCH_HEAD^{commit}')
+          if [ "$got" != "$HL_TOOLS_COMMIT" ]; then
+            echo "publishing tooling $HL_TOOLS_REF is commit $got, expected $HL_TOOLS_COMMIT: refusing to run it" >&2
+            exit 1
+          fi
+          git -C "$HL_TOOLS" checkout -q FETCH_HEAD
+      - name: Build matrix
+        id: targets
+        run: echo "matrix=$("$HL_TOOLS/scripts/resolve-targets.sh" json "$PACKAGE_DISTS")" | tee -a "$GITHUB_OUTPUT"
+  # <<< standard
+
+  # What this run builds (ci/version.sh), the build matrix with the pinned
+  # images, and on a tag the draft Forgejo release the other jobs attach to.
+  plan:
+    needs: targets
+    runs-on: docker
+    container:
+      image: debian:13@sha256:3cda3ca472ce45507a5109c6a3907093e24d9ae67d55954c9a07a45665dafba2
+    timeout-minutes: 10
+    outputs:
+      release: ${{ steps.what.outputs.release }}
+      tag: ${{ steps.what.outputs.tag }}
+      version: ${{ steps.what.outputs.version }}
+      deb_version: ${{ steps.what.outputs.deb_version }}
+      matrix: ${{ steps.matrix.outputs.matrix }}
+      release_id: ${{ steps.create.outputs.id }}
+    steps:
+      - name: Tools
+        run: apt-get -q update && apt-get -q install -y --no-install-recommends git ca-certificates curl python3
+
+      - name: Check out the revision
+        env:
+          TOKEN: ${{ forgejo.token }}
+          URL: ${{ forgejo.server_url }}/${{ forgejo.repository }}.git
+          SHA: ${{ forgejo.sha }}
+        run: |
+          set -eu
+          fmt=sha1; if [ ${#SHA} = 64 ]; then fmt=sha256; fi
+          git init -q --object-format="$fmt" .
+          git remote add origin "$URL"
+          git -c http.extraHeader="Authorization: token $TOKEN" fetch -q --tags origin '+refs/heads/*:refs/remotes/origin/*'
+          git checkout -q --detach "$SHA"
+          git show --no-patch --format='Building %H: %s'
+
+      - name: Get the publishing tooling
+        env:
+          TOKEN: ${{ secrets.PUBLISHING_TOOLS_TOKEN }}
+        run: |
+          set -eu
+          export GIT_TERMINAL_PROMPT=0
+          TOKEN=$(printf '%s' "$TOKEN" | tr -d '[:space:]')
+          git init -q "$HL_TOOLS"
+          git -C "$HL_TOOLS" -c http.extraHeader="Authorization: token $TOKEN" fetch -q --depth 1 "$HL_TOOLS_URL" "refs/tags/$HL_TOOLS_REF"
+          test "$(git -C "$HL_TOOLS" rev-parse 'FETCH_HEAD^{commit}')" = "$HL_TOOLS_COMMIT"
+          git -C "$HL_TOOLS" checkout -q FETCH_HEAD
+
+      # On a tag: ci/version.sh (as on GitHub), checked against the tooling's
+      # package-version.sh. Otherwise the development version's upstream part.
+      - name: What to build
+        id: what
+        env:
+          REF: ${{ forgejo.ref }}
+          REF_TYPE: ${{ forgejo.ref_type }}
+        run: |
+          set -euo pipefail
+          if [ "$REF_TYPE" = tag ]; then
+            out=$(ci/version.sh "$REF")
+            echo "$out" | tee -a "$GITHUB_OUTPUT"
+            deb_version=$(sed -n 's/^deb_version=//p' <<< "$out")
+            tooling=$("$HL_TOOLS/scripts/package-version.sh" --tag-prefix "$TAG_PREFIX")
+            if [ "$deb_version" != "$tooling" ]; then
+              echo "ci/version.sh says $deb_version, package-version.sh says $tooling" >&2; exit 1
+            fi
+          else
+            echo "release=false" | tee -a "$GITHUB_OUTPUT"
+            echo "version=$("$HL_TOOLS/scripts/package-version.sh" --tag-prefix "$TAG_PREFIX" --dev --print upstream)" | tee -a "$GITHUB_OUTPUT"
+          fi
+
+      # The targets list's distributions, each with its image pinned by digest
+      # from ci/build-images.txt (the same release, and the same version suffix)
+      - name: Build matrix with the pinned images
+        id: matrix
+        env:
+          TARGETS: ${{ needs.targets.outputs.matrix }}
+        run: |
+          set -euo pipefail
+          python3 - > matrix.json <<'PY'
+          import json, os, sys
+          pinned = {}
+          for line in open('ci/build-images.txt'):
+              f = line.split()
+              if f and not f[0].startswith('#'):
+                  pinned[f[0]] = (f[1], f[2])
+          out = []
+          for t in json.loads(os.environ['TARGETS']):
+              if t['dist'] not in pinned:
+                  sys.exit(f"ci/build-images.txt has no image for {t['dist']}")
+              suffix, image = pinned[t['dist']]
+              if suffix != t['suffix'] or image.split('@')[0] != t['image']:
+                  sys.exit(f"ci/build-images.txt: {t['dist']} is {suffix} {image}, the targets list says {t['suffix']} {t['image']}")
+              out.append(dict(t, image=image))
+          # The other jobs here name the trixie image directly: it must be this one
+          import re
+          for used in set(re.findall(r'debian:13@sha256:[0-9a-f]{64}', open('.forgejo/workflows/release.yml').read())):
+              if used != pinned['trixie'][1]:
+                  sys.exit(f"release.yml uses {used}, ci/build-images.txt pins {pinned['trixie'][1]} for trixie")
+          print(json.dumps(out))
+          PY
+          echo "matrix=$(cat matrix.json)" | tee -a "$GITHUB_OUTPUT"
+
+      - name: Create the draft release
+        id: create
+        if: steps.what.outputs.release == 'true'
+        env:
+          FORGEJO_TOKEN: ${{ forgejo.token }}
+          FORGEJO_API: ${{ forgejo.server_url }}/api/v1
+          FORGEJO_REPO: ${{ forgejo.repository }}
+          TAG: ${{ steps.what.outputs.tag }}
+          VERSION: ${{ steps.what.outputs.version }}
+          PRERELEASE: ${{ steps.what.outputs.prerelease }}
+        run: |
+          set -euo pipefail
+          ci/release-notes.sh "$VERSION" > notes.md
+          echo "id=$(ci/forgejo-release.py create "$TAG" "RedDV $VERSION" notes.md "$PRERELEASE")" | tee -a "$GITHUB_OUTPUT"
+
+  windows:
+    needs: plan
+    runs-on: docker
+    container:
+      image: debian:13@sha256:3cda3ca472ce45507a5109c6a3907093e24d9ae67d55954c9a07a45665dafba2
+    timeout-minutes: 90
+    steps:
+      - name: Build tools
+        run: |
+          set -eu
+          apt-get -q update
+          apt-get -q install -y --no-install-recommends git ca-certificates curl build-essential pkg-config cmake \
+            mingw-w64 nsis python3
+
+      - name: Check out the revision
+        env:
+          TOKEN: ${{ forgejo.token }}
+          URL: ${{ forgejo.server_url }}/${{ forgejo.repository }}.git
+          SHA: ${{ forgejo.sha }}
+        run: |
+          set -eu
+          fmt=sha1; if [ ${#SHA} = 64 ]; then fmt=sha256; fi
+          git init -q --object-format="$fmt" .
+          git remote add origin "$URL"
+          git -c http.extraHeader="Authorization: token $TOKEN" fetch -q --tags origin '+refs/heads/*:refs/remotes/origin/*'
+          git checkout -q --detach "$SHA"
+
+      - name: Rust (rust-toolchain.toml) and tauri-cli
+        run: |
+          set -eu
+          curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y -q --profile minimal --default-toolchain none
+          rustup toolchain install
+          rustup target add x86_64-pc-windows-gnu
+          cargo install -q --locked tauri-cli --version "$TAURI_CLI_VERSION"
+
+      - name: Build
+        env:
+          VERSION: ${{ needs.plan.outputs.version }}
+          REDDV_LISTS_TOKEN: ${{ secrets.REDDV_LISTS_TOKEN }}
+        run: |
+          set -eu
+          if [ -z "$REDDV_LISTS_TOKEN" ]; then echo "the REDDV_LISTS_TOKEN secret is missing" >&2; exit 1; fi
+          ci/build.sh windows "$VERSION"
+          ls -l dist/
+
+      - name: Attach to the release
+        if: needs.plan.outputs.release == 'true'
+        env:
+          FORGEJO_TOKEN: ${{ forgejo.token }}
+          FORGEJO_API: ${{ forgejo.server_url }}/api/v1
+          FORGEJO_REPO: ${{ forgejo.repository }}
+          ID: ${{ needs.plan.outputs.release_id }}
+        run: ci/forgejo-release.py attach "$ID" dist/*
+
+  package:
+    needs: plan
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.plan.outputs.matrix) }}
+    runs-on: docker
+    container:
+      image: ${{ matrix.image }}
+    timeout-minutes: 90
+    steps:
+      # >>> standard: per-distribution bootstrap
+      - name: Get git (archive mirror for end-of-life releases)
+        run: |
+          set -eu
+          . /etc/os-release
+          if [ "$VERSION_CODENAME" = bullseye ]; then
+            printf 'deb http://archive.debian.org/debian %s main\ndeb http://archive.debian.org/debian-security %s-security main\n' bullseye bullseye > /etc/apt/sources.list
+          fi
+          apt-get -q update
+          apt-get -q install -y --no-install-recommends git ca-certificates openssh-client
+          test "$VERSION_CODENAME" = "${{ matrix.dist }}"
+
+      - name: Check out the revision
+        env:
+          TOKEN: ${{ forgejo.token }}
+          URL: ${{ forgejo.server_url }}/${{ forgejo.repository }}.git
+          SHA: ${{ forgejo.sha }}
+        run: |
+          set -eu
+          # SHA-256 repositories need a matching local repository
+          fmt=sha1; if [ ${#SHA} = 64 ]; then fmt=sha256; fi
+          git init -q --object-format="$fmt" .
+          git remote add origin "$URL"
+          git -c http.extraHeader="Authorization: token $TOKEN" fetch -q --tags origin '+refs/heads/*:refs/remotes/origin/*'
+          git checkout -q --detach "$SHA"
+
+      - name: Get the publishing tooling
+        env:
+          TOKEN: ${{ secrets.PUBLISHING_TOOLS_TOKEN }}
+        run: |
+          set -eu
+          # A clear message for a missing or unusable token (git would ask for a password)
+          export GIT_TERMINAL_PROMPT=0
+          TOKEN=$(printf '%s' "$TOKEN" | tr -d '[:space:]')
+          if [ -z "$TOKEN" ]; then echo "the PUBLISHING_TOOLS_TOKEN secret is missing" >&2; exit 1; fi
+          if ! git -c http.extraHeader="Authorization: token $TOKEN" ls-remote --exit-code "$HL_TOOLS_URL" "refs/tags/$HL_TOOLS_REF" > /dev/null; then
+            echo "cannot read $HL_TOOLS_REF of $HL_TOOLS_URL: PUBLISHING_TOOLS_TOKEN is wrong, expired or cut short, or its account cannot read that repository" >&2
+            exit 1
+          fi
+          git init -q "$HL_TOOLS"
+          git -C "$HL_TOOLS" -c http.extraHeader="Authorization: token $TOKEN" fetch -q --depth 1 "$HL_TOOLS_URL" "refs/tags/$HL_TOOLS_REF"
+          got=$(git -C "$HL_TOOLS" rev-parse 'FETCH_HEAD^{commit}')
+          if [ "$got" != "$HL_TOOLS_COMMIT" ]; then
+            echo "publishing tooling $HL_TOOLS_REF is commit $got, expected $HL_TOOLS_COMMIT: refusing to run it" >&2
+            exit 1
+          fi
+          git -C "$HL_TOOLS" checkout -q FETCH_HEAD
+
+      - name: Package version
+        id: version
+        env:
+          REF_TYPE: ${{ forgejo.ref_type }}
+        run: |
+          set -eu
+          dev=
+          if [ "$REF_TYPE" != tag ]; then dev=--dev; fi
+          "$HL_TOOLS/scripts/package-version.sh" --tag-prefix "$TAG_PREFIX" $dev --dist "${{ matrix.dist }}" --print all | tee -a "$GITHUB_OUTPUT"
+      # <<< standard
+
+      # The same version GitHub builds (ci/version.sh plus the suffix)
+      - name: Version matches ci/version.sh
+        if: needs.plan.outputs.release == 'true'
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+          EXPECTED: ${{ needs.plan.outputs.deb_version }}${{ matrix.suffix }}
+        run: |
+          set -eu
+          if [ "$VERSION" != "$EXPECTED" ]; then echo "package-version.sh says $VERSION, ci/version.sh $EXPECTED" >&2; exit 1; fi
+
+      - name: Build dependencies
+        run: |
+          set -eu
+          "$HL_TOOLS/scripts/prepare-image.sh" curl build-essential pkg-config cmake python3 dpkg-dev binutils \
+            libwebkit2gtk-4.1-dev libgtk-3-dev libsoup-3.0-dev libayatana-appindicator3-dev libasound2-dev
+
+      - name: Rust (rust-toolchain.toml)
+        run: |
+          set -eu
+          curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y -q --profile minimal --default-toolchain none
+          rustup toolchain install
+
+      - name: Test
+        # Once (on Debian 13): the tests don't depend on the distribution
+        if: matrix.dist == 'trixie'
+        run: ci/build.sh test
+
+      - name: Build packages
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+          REDDV_LISTS_TOKEN: ${{ secrets.REDDV_LISTS_TOKEN }}
+        run: |
+          set -eu
+          if [ -z "$REDDV_LISTS_TOKEN" ]; then echo "the REDDV_LISTS_TOKEN secret is missing" >&2; exit 1; fi
+          ci/build.sh deb "$VERSION"
+          ls -l dist/
+
+      # >>> standard: validate, test, publish (one distribution)
+      - name: Validate packages
+        run: '"$HL_TOOLS/scripts/validate-package.sh" --dists "${{ matrix.dist }}" --sha256sums dist/SHA256SUMS dist/'
+
+      - name: Install test on ${{ matrix.dist }}
+        # Upgrade from the published version (if any), keeping changed
+        # conffiles, then remove and purge. A fresh container of the target
+        # release would be cleaner; the build container is the same release,
+        # with build tools installed
+        run: '"$HL_TOOLS/scripts/test-install.sh" --upgrade-from published --purge dist/*.deb'
+
+      - name: Publish to ${{ matrix.dist }}
+        if: forgejo.ref_type == 'tag'
+        env:
+          HL_APT_SSH_KEY: ${{ secrets.PACKAGES_KEY }}
+        run: '"$HL_TOOLS/scripts/publish.sh" publish --dists "${{ matrix.dist }}" dist/'
+      # <<< standard
+
+      - name: Attach to the release
+        if: needs.plan.outputs.release == 'true'
+        env:
+          FORGEJO_TOKEN: ${{ forgejo.token }}
+          FORGEJO_API: ${{ forgejo.server_url }}/api/v1
+          FORGEJO_REPO: ${{ forgejo.repository }}
+          ID: ${{ needs.plan.outputs.release_id }}
+        run: ci/forgejo-release.py attach "$ID" dist/*.deb
+
+  # Installs what was just published, from packages.harveylabs.net, on a
+  # clean stock container of every distribution, then removes and purges it.
+  # Tags only. A failure means that version is broken there: fix it and
+  # release a new version.
+  verify:
+    needs: [targets, plan, package]
+    if: needs.plan.outputs.release == 'true'
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.targets.outputs.matrix) }}
+    runs-on: docker
+    container:
+      image: ${{ matrix.image }}
+    timeout-minutes: 20
+    steps:
+      - name: Tools
+        run: apt-get -q update && apt-get -q install -y --no-install-recommends git ca-certificates
+      - name: Get the publishing tooling
+        env:
+          TOKEN: ${{ secrets.PUBLISHING_TOOLS_TOKEN }}
+        run: |
+          set -eu
+          export GIT_TERMINAL_PROMPT=0
+          TOKEN=$(printf '%s' "$TOKEN" | tr -d '[:space:]')
+          git init -q "$HL_TOOLS"
+          git -C "$HL_TOOLS" -c http.extraHeader="Authorization: token $TOKEN" fetch -q --depth 1 "$HL_TOOLS_URL" "refs/tags/$HL_TOOLS_REF"
+          test "$(git -C "$HL_TOOLS" rev-parse 'FETCH_HEAD^{commit}')" = "$HL_TOOLS_COMMIT"
+          git -C "$HL_TOOLS" checkout -q FETCH_HEAD
+      - name: Install from ${{ matrix.dist }}
+        env:
+          VERSION: ${{ needs.plan.outputs.deb_version }}${{ matrix.suffix }}
+        run: '"$HL_TOOLS/scripts/test-install.sh" --repo --purge "reddv=$VERSION"'
+
+  # Publishes the Forgejo release once everything has passed: SHA256SUMS of
+  # every attached file, then the draft becomes the release.
+  finish:
+    needs: [plan, windows, package, verify]
+    if: needs.plan.outputs.release == 'true'
+    runs-on: docker
+    container:
+      image: debian:13@sha256:3cda3ca472ce45507a5109c6a3907093e24d9ae67d55954c9a07a45665dafba2
+    timeout-minutes: 15
+    steps:
+      - name: Tools
+        run: apt-get -q update && apt-get -q install -y --no-install-recommends git ca-certificates python3
+      - name: Check out the revision
+        env:
+          TOKEN: ${{ forgejo.token }}
+          URL: ${{ forgejo.server_url }}/${{ forgejo.repository }}.git
+          SHA: ${{ forgejo.sha }}
+        run: |
+          set -eu
+          fmt=sha1; if [ ${#SHA} = 64 ]; then fmt=sha256; fi
+          git init -q --object-format="$fmt" .
+          git remote add origin "$URL"
+          git -c http.extraHeader="Authorization: token $TOKEN" fetch -q --depth 1 origin "$SHA"
+          git checkout -q --detach "$SHA"
+      - name: SHA256SUMS and publish
+        env:
+          FORGEJO_TOKEN: ${{ forgejo.token }}
+          FORGEJO_API: ${{ forgejo.server_url }}/api/v1
+          FORGEJO_REPO: ${{ forgejo.repository }}
+          ID: ${{ needs.plan.outputs.release_id }}
+        run: ci/forgejo-release.py publish "$ID"
