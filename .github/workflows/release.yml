@@ -10,9 +10,10 @@
 # Ordinary pushes and pull requests don't run anything here. This repository is
 # a push mirror of master and the tags from a private Forgejo, whose own
 # workflow (.forgejo/workflows/release.yml) builds the same tag into the Forgejo
-# release and the Harvey Labs APT repository. Both build with ci/build.sh in the
-# images pinned in ci/build-images.txt, with the toolchain in rust-toolchain.toml,
-# so the files here are the same as there.
+# release and the Harvey Labs APT repository. Both build with ci/build.sh and
+# the toolchain in rust-toolchain.toml; here in the stock images pinned in
+# ci/build-images.txt, there in prebuilt build images, so the files are built
+# separately on each side.
 #
 # Needs secrets.REDDV_LISTS_TOKEN (the RedDV list service build token). The
 # release job uses the run's own GITHUB_TOKEN (contents: write). Actions are

@@ -20,10 +20,11 @@
 #
 # GitHub: the push mirror delivers master and the tags to github.com/vk2amv/RedDV,
 # where .github/workflows/release.yml builds the GitHub release from the same
-# tag. Both sides build with ci/build.sh in the images pinned in
-# ci/build-images.txt, with the toolchain in rust-toolchain.toml, so their files
-# are identical. Tag only commits on master: tags reach GitHub whatever the
-# branch.
+# tag, with the same ci/build.sh and rust-toolchain.toml. GitHub builds in the
+# stock distribution images, Forgejo in the prebuilt Harvey Labs build images
+# (ci/build-images.txt), so the two releases' files are built separately and
+# their checksums differ. Tag only commits on master: tags reach GitHub
+# whatever the branch.
 #
 # Every tag publishes, and a published version is used up: a re-run builds
 # from the tag's commit, and a fixed commit makes different files, which the
@@ -36,9 +37,10 @@
 # Deviations from the template, as the specification asks them to be recorded:
 # - Tag and manual runs only (no master pushes): every build is a full Rust
 #   and WebKitGTK build on five distributions plus Windows.
-# - Build images pinned by digest (ci/build-images.txt), not the targets list's
-#   tags, so Forgejo and GitHub build the same bytes. The plan job checks that
-#   they are the same distributions and releases as the targets list.
+# - The package jobs build in the prebuilt images hub.harvey.id.au/build/gtk-*
+#   (specification section 7), pinned by digest in ci/build-images.txt next to
+#   the stock image each is built on. The plan job checks those stock images
+#   against the targets list; verify installs in them.
 # - The verify job (specification section 14, step 8), which the
 #   per-distribution template doesn't have: after publishing, each package is
 #   installed from the repository on a stock image of its distribution.
@@ -185,8 +187,9 @@ jobs:
             echo "version=$("$HL_TOOLS/scripts/package-version.sh" --tag-prefix "$TAG_PREFIX" --dev --print upstream)" | tee -a "$GITHUB_OUTPUT"
           fi
 
-      # The targets list's distributions, each with its image pinned by digest
-      # from ci/build-images.txt (the same release, and the same version suffix)
+      # The targets list's distributions, each with its prebuilt build image
+      # from ci/build-images.txt. The stock column must be the targets list's
+      # image (the same release and version suffix), pinned by digest.
       - name: Build matrix with the pinned images
         id: matrix
         env:
@@ -199,16 +202,18 @@ jobs:
           for line in open('ci/build-images.txt'):
               f = line.split()
               if f and not f[0].startswith('#'):
-                  pinned[f[0]] = (f[1], f[2])
+                  pinned[f[0]] = (f[1], f[2], f[3])
           out = []
           for t in json.loads(os.environ['TARGETS']):
               if t['dist'] not in pinned:
                   sys.exit(f"ci/build-images.txt has no image for {t['dist']}")
-              suffix, image = pinned[t['dist']]
-              if suffix != t['suffix'] or image.split('@')[0] != t['image']:
-                  sys.exit(f"ci/build-images.txt: {t['dist']} is {suffix} {image}, the targets list says {t['suffix']} {t['image']}")
-              out.append(dict(t, image=image))
-          # The other jobs here name the trixie image directly: it must be this one
+              suffix, stock, build = pinned[t['dist']]
+              if suffix != t['suffix'] or stock.split('@')[0] != t['image']:
+                  sys.exit(f"ci/build-images.txt: {t['dist']} is {suffix} {stock}, the targets list says {t['suffix']} {t['image']}")
+              if not build.startswith(f"hub.harvey.id.au/build/gtk-{t['dist']}:") or '@sha256:' not in build:
+                  sys.exit(f"ci/build-images.txt: {t['dist']}: the build image must be hub.harvey.id.au/build/gtk-{t['dist']}:<version>@sha256:<digest>")
+              out.append(dict(t, image=build))
+          # plan and finish name the stock trixie image directly: it must be this one
           import re
           for used in set(re.findall(r'debian:13@sha256:[0-9a-f]{64}', open('.forgejo/workflows/release.yml').read())):
               if used != pinned['trixie'][1]:
@@ -236,15 +241,11 @@ jobs:
     needs: plan
     runs-on: docker
     container:
-      image: debian:13@sha256:3cda3ca472ce45507a5109c6a3907093e24d9ae67d55954c9a07a45665dafba2
+      # Prebuilt: Debian 13, MinGW-w64, NSIS, Rust 1.95.0 with the Windows
+      # target, tauri-cli 2.13.0 (specification section 7)
+      image: hub.harvey.id.au/build/win-rust:2026.12.0@sha256:4ed726e9e42988e8c30a1802c1e74b714ab8df6dd6fabfda15add9c4e36ff3a3
     timeout-minutes: 90
     steps:
-      - name: Build tools
-        run: |
-          set -eu
-          apt-get -q update
-          apt-get -q install -y --no-install-recommends git ca-certificates curl build-essential pkg-config cmake \
-            mingw-w64 nsis python3
 
       - name: Check out the revision
         env:
@@ -259,13 +260,15 @@ jobs:
           git -c http.extraHeader="Authorization: token $TOKEN" fetch -q --tags origin '+refs/heads/*:refs/remotes/origin/*'
           git checkout -q --detach "$SHA"
 
-      - name: Rust (rust-toolchain.toml) and tauri-cli
+      # The image has them; this fails if rust-toolchain.toml or
+      # TAURI_CLI_VERSION ever asks for something else
+      - name: Check the toolchain
         run: |
           set -eu
-          curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y -q --profile minimal --default-toolchain none
-          rustup toolchain install
-          rustup target add x86_64-pc-windows-gnu
-          cargo install -q --locked tauri-cli --version "$TAURI_CLI_VERSION"
+          cat /etc/hl-build-image/info
+          rustup show active-toolchain
+          rustup target list --installed | grep -qx x86_64-pc-windows-gnu
+          cargo tauri --version | grep -q " $TAURI_CLI_VERSION\$"
 
       - name: Build
         env:
@@ -366,17 +369,13 @@ jobs:
           set -eu
           if [ "$VERSION" != "$EXPECTED" ]; then echo "package-version.sh says $VERSION, ci/version.sh $EXPECTED" >&2; exit 1; fi
 
-      - name: Build dependencies
+      # The prebuilt image has the build dependencies and Rust; this fails if
+      # rust-toolchain.toml ever asks for another toolchain
+      - name: Check the toolchain
         run: |
           set -eu
-          "$HL_TOOLS/scripts/prepare-image.sh" curl build-essential pkg-config cmake python3 dpkg-dev binutils \
-            libwebkit2gtk-4.1-dev libgtk-3-dev libsoup-3.0-dev libayatana-appindicator3-dev libasound2-dev
-
-      - name: Rust (rust-toolchain.toml)
-        run: |
-          set -eu
-          curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y -q --profile minimal --default-toolchain none
-          rustup toolchain install
+          cat /etc/hl-build-image/info
+          rustup show active-toolchain
 
       - name: Test
         # Once (on Debian 13): the tests don't depend on the distribution

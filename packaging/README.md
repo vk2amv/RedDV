@@ -17,7 +17,7 @@ On Forgejo, `.forgejo/workflows/release.yml`:
 3. **Verify:** installs every package from the repository on a clean container of its distribution.
 4. **The Forgejo release:** publishes the release with every file and `SHA256SUMS`.
 
-The push mirror sends the tag to GitHub, where `.github/workflows/release.yml` builds the same files and publishes the GitHub release.
+The push mirror sends the tag to GitHub, where `.github/workflows/release.yml` builds its own copies of the files and publishes the GitHub release.
 
 **What is checked:**
 - The workflows refuse any other tag, and a tag that doesn't match the `Cargo.toml` version (`ci/version.sh`).
@@ -25,12 +25,9 @@ The push mirror sends the tag to GitHub, where `.github/workflows/release.yml` b
 
 **A published version is used up.** A re-run of the tag builds the same files again, but a fixed commit makes different ones, which the repository refuses. If a run fails after publishing, or verify finds a broken package, fix it in a new version. Only the repository administrator can remove or roll back a package.
 
-**Same files on both sides:** Forgejo and GitHub build from the same commit, without exchanging any files. They match because:
-- both run `ci/build.sh` in the images pinned by digest in `ci/build-images.txt`;
-- both use the Rust toolchain in `rust-toolchain.toml`;
-- `ci/build.sh` dates every packed file from the commit and remaps build paths.
+**Build images:** `ci/build-images.txt` pins them by digest. Forgejo builds in the prebuilt Harvey Labs images (`hub.harvey.id.au/build/gtk-<codename>`, and `build/win-rust` for Windows), which already have the build tools and Rust. GitHub builds in the stock distribution images and installs the tools on each run. Both use `ci/build.sh` and the Rust toolchain in `rust-toolchain.toml`, but the two releases' files are built separately, so their checksums differ: each release's `SHA256SUMS` is for its own files.
 
-**Changing the image or the toolchain changes the files,** so change them only for a new version. Release file names have `~` replaced by `.`, as GitHub requires.
+**Builds are reproducible:** `ci/build.sh` dates every packed file from the commit and remaps build paths, so the same commit in the same image gives the same files, and a re-run uploads identical packages. **Changing an image or the toolchain changes the files,** so change them only for a new version. Release file names have `~` replaced by `.`, as GitHub requires.
 
 **Repository secrets.**
 
