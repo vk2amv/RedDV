@@ -1,0 +1,172 @@
+<!doctype html>
+<!--
+  SPDX-License-Identifier: CPAL-1.0
+  Copyright (c) 2026 Lindsay Harvey VK2AMV
+
+  The contents of this file are subject to the Common Public Attribution
+  License Version 1.0 (the "License"); you may not use this file except in
+  compliance with the License. You may obtain a copy of the License at
+  https://opensource.org/license/cpal-1-0 or in the LICENSE file distributed
+  with RedDV. The License is based on the Mozilla Public License Version 1.1
+  but Sections 14 and 15 have been added to cover use of software over a
+  computer network and provide for limited attribution for the Original
+  Developer. In addition, Exhibit A has been modified to be consistent with
+  Exhibit B.
+
+  Software distributed under the License is distributed on an "AS IS" basis,
+  WITHOUT WARRANTY OF ANY KIND, either express or implied. See the License
+  for the specific language governing rights and limitations under the
+  License.
+
+  The Original Code is RedDV. The Original Developer is the Initial
+  Developer. The Initial Developer of the Original Code is Lindsay Harvey
+  VK2AMV. All portions of the code written by Lindsay Harvey VK2AMV are
+  Copyright (c) 2026. All Rights Reserved.
+  Contributor(s): none.
+
+  Attribution (Exhibit B): Based on RedDV by Lindsay Harvey VK2AMV,
+  https://reddv.harveylabs.net. It must be shown as the License requires.
+-->
+
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>RedDV Data manager</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body class="dm">
+  <header class="dm-head">
+    <h1>Data manager</h1>
+    <div class="tabs" role="tablist">
+      <button role="tab" data-tab="calls" aria-selected="true">Call log</button>
+      <button role="tab" data-tab="lists">Lists</button>
+      <button role="tab" data-tab="settings">Settings</button>
+      <button role="tab" data-tab="security">Security log</button>
+    </div>
+  </header>
+
+  <main>
+    <!-- Call log -->
+    <section class="dm-tab" id="tab-calls" role="tabpanel">
+      <div class="dm-filters">
+        <label class="field grow"><span>Search</span><input type="search" id="f-text" placeholder="Callsign, name, mode or talkgroup" spellcheck="false" autocomplete="off"></label>
+        <label class="field"><span>From</span><input type="date" id="f-from"></label>
+        <label class="field"><span>To</span><input type="date" id="f-to"></label>
+        <label class="field"><span>Mode</span>
+          <select id="f-mode"><option value="">All</option><option>DMR</option><option>D-STAR</option><option>Fusion</option><option>NXDN</option><option>P25</option><option>M17</option></select></label>
+        <label class="field"><span>Calls</span>
+          <select id="f-dir"><option value="">Heard and sent</option><option value="rx">Heard</option><option value="tx">Sent</option></select></label>
+      </div>
+      <div class="dm-actions">
+        <span class="muted small" id="calls-count"></span>
+        <span class="spacer"></span>
+        <button class="btn small" id="calls-delete" disabled>Delete selected</button>
+        <button class="btn small" id="calls-csv" title="Every call in this view, or only the ticked ones when any are ticked">Export CSV…</button>
+        <label class="field inline small"><span>ADIF of</span>
+          <select id="adif-which"><option value="likely">likely contacts in this view</option><option value="selected">ticked calls</option></select></label>
+        <button class="btn small" id="calls-adif" title="Logbook file. Likely contacts: heard calls on a path you also transmitted on within 10 minutes. Band and frequency come from Setup › General.">Export ADIF…</button>
+      </div>
+      <div class="table-wrap dm-table">
+        <table class="grid" id="calls">
+          <thead><tr><th class="check-col"><input type="checkbox" id="calls-all" aria-label="Tick every call shown"></th><th>When</th><th></th><th>Call</th><th>Name</th><th>Mode</th><th>Path</th><th>Length</th></tr></thead>
+          <tbody></tbody>
+        </table>
+        <p class="empty" id="calls-empty" hidden>No calls match.</p>
+      </div>
+      <div class="dm-more"><button class="btn small" id="calls-more" hidden>Show more</button></div>
+    </section>
+
+    <!-- Lists -->
+    <section class="dm-tab" id="tab-lists" role="tabpanel" hidden>
+      <div class="dm-lists">
+        <nav class="dm-listnav" id="list-nav" aria-label="Lists"></nav>
+        <div class="dm-listbody">
+          <div class="dm-actions">
+            <h2 id="list-title"></h2>
+            <span class="muted small" id="list-meta"></span>
+            <span class="spacer"></span>
+            <input type="search" id="list-filter" placeholder="Filter by name or host" spellcheck="false" autocomplete="off">
+            <button class="btn small primary" id="entry-add">Add entry</button>
+          </div>
+          <p class="muted small dm-note">Your own entries are kept in settings.db and survive every Update. An entry of yours with the same name as a downloaded one replaces it; Hide leaves a downloaded entry out of RedDV's lists.</p>
+          <div class="table-wrap dm-table">
+            <table class="grid" id="entries">
+              <thead><tr><th>Name</th><th>Host</th><th class="col-port">Port</th><th class="col-password">Password</th><th class="col-modules">Modules</th><th></th><th></th></tr></thead>
+              <tbody></tbody>
+            </table>
+            <p class="empty" id="entries-empty" hidden>Nothing in this list yet. Update downloads it, or add an entry of your own.</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Security log -->
+    <section class="dm-tab" id="tab-security" role="tabpanel" hidden>
+      <p class="muted small dm-note">Remote access events: sign-ins, failures, blocks, devices invited, approved, suspended or revoked, and sessions. The last 1,000 entries or 90 days.</p>
+      <div class="table-wrap dm-table">
+        <table class="grid" id="seclog"><thead><tr><th>When</th><th>Level</th><th>Event</th><th>Address</th><th>Device</th><th>Detail</th></tr></thead><tbody></tbody></table>
+        <p class="empty" id="seclog-empty" hidden>Nothing logged yet.</p>
+      </div>
+    </section>
+
+    <!-- Settings -->
+    <section class="dm-tab" id="tab-settings" role="tabpanel" hidden>
+      <div class="dm-actions">
+        <span class="muted small" id="settings-path"></span>
+        <span class="spacer"></span>
+        <button class="btn small" id="settings-export">Export settings…</button>
+        <button class="btn small" id="settings-import">Import settings…</button>
+      </div>
+      <p class="muted small dm-note">Every setting as saved. Setup covers the usual ones; change others here. Values are JSON: text in "quotes", numbers and true/false without. A change is checked the way Setup checks it. An export holds your passwords and BM API key.</p>
+      <div class="table-wrap dm-table">
+        <table class="grid" id="settings">
+          <thead><tr><th>Setting</th><th>Value</th><th></th></tr></thead>
+          <tbody></tbody>
+        </table>
+      </div>
+      <details class="dm-state">
+        <summary>Selections (mode, dial, reflectors, gains…): read only</summary>
+        <div class="table-wrap dm-table">
+          <table class="grid" id="state"><thead><tr><th>Key</th><th>Value</th></tr></thead><tbody></tbody></table>
+        </div>
+      </details>
+    </section>
+  </main>
+
+  <footer class="statusbar" id="dm-footer"><span id="dm-status" class="muted small" aria-live="polite"></span><span class="spacer"></span>
+    <!-- Copyright and attribution (CPAL-1.0, see LICENSE). A fork or other copy must show the full
+         Exhibit B credit here: "Copyright (c) 2026 Lindsay Harvey VK2AMV · Based on RedDV by Lindsay
+         Harvey VK2AMV · https://reddv.harveylabs.net". RedDV itself shows only its copyright and URL. -->
+    <span class="attribution" title="RedDV is licensed under the Common Public Attribution License 1.0 (CPAL-1.0). See the LICENSE file.">© 2026 Lindsay Harvey VK2AMV · <a href="https://reddv.harveylabs.net" target="_blank" rel="noopener">reddv.harveylabs.net</a></span></footer>
+
+  <dialog id="entry-dialog" class="dialog">
+    <form method="dialog" id="entry-form">
+      <h2 id="entry-title">Add entry</h2>
+      <label class="field"><span>Name</span><input id="e-name" required spellcheck="false" autocomplete="off"></label>
+      <label class="field"><span>Host or IP address</span><input id="e-host" spellcheck="false" autocomplete="off"></label>
+      <label class="field" id="e-port-wrap"><span>Port</span><input id="e-port" type="number" min="1" max="65535"></label>
+      <label class="field" id="e-password-wrap"><span>Password</span><input id="e-password" spellcheck="false" autocomplete="off"></label>
+      <label class="field" id="e-modules-wrap"><span>Modules (letters, empty for A–Z)</span><input id="e-modules" spellcheck="false" autocomplete="off"></label>
+      <p class="notice small" id="entry-error" hidden></p>
+      <footer>
+        <button class="btn" value="cancel" formnovalidate>Cancel</button>
+        <button class="btn primary" value="save" id="entry-save">Save</button>
+      </footer>
+    </form>
+  </dialog>
+
+  <dialog id="confirm-dialog" class="dialog">
+    <form method="dialog">
+      <h2 id="confirm-title"></h2>
+      <p id="confirm-text"></p>
+      <footer>
+        <button class="btn" value="cancel">Cancel</button>
+        <button class="btn primary" value="ok" id="confirm-ok">OK</button>
+      </footer>
+    </form>
+  </dialog>
+
+  <script src="data.js"></script>
+</body>
+</html>

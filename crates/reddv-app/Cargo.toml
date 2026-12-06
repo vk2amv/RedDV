@@ -1,0 +1,67 @@
+# SPDX-License-Identifier: CPAL-1.0
+# Copyright (c) 2026 Lindsay Harvey VK2AMV
+#
+# The contents of this file are subject to the Common Public Attribution
+# License Version 1.0 (the "License"); you may not use this file except in
+# compliance with the License. You may obtain a copy of the License at
+# https://opensource.org/license/cpal-1-0 or in the LICENSE file distributed
+# with RedDV. The License is based on the Mozilla Public License Version 1.1
+# but Sections 14 and 15 have been added to cover use of software over a
+# computer network and provide for limited attribution for the Original
+# Developer. In addition, Exhibit A has been modified to be consistent with
+# Exhibit B.
+#
+# Software distributed under the License is distributed on an "AS IS" basis,
+# WITHOUT WARRANTY OF ANY KIND, either express or implied. See the License
+# for the specific language governing rights and limitations under the
+# License.
+#
+# The Original Code is RedDV. The Original Developer is the Initial
+# Developer. The Initial Developer of the Original Code is Lindsay Harvey
+# VK2AMV. All portions of the code written by Lindsay Harvey VK2AMV are
+# Copyright (c) 2026. All Rights Reserved.
+# Contributor(s): none.
+#
+# Attribution (Exhibit B): Based on RedDV by Lindsay Harvey VK2AMV,
+# https://reddv.harveylabs.net. It must be shown as the License requires.
+
+[package]
+name = "reddv-app"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+license.workspace = true
+authors.workspace = true
+homepage.workspace = true
+description = "RedDV desktop shell (Tauri)"
+default-run = "reddv"
+
+[[bin]]
+name = "reddv"
+path = "src/main.rs"
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+reddv-core = { path = "../reddv-core" }
+tauri = { version = "2", features = [] }
+tauri-plugin-opener = "2"
+tauri-plugin-dialog = "2"
+# The "already running" question, asked before the app starts (the dialog plugin needs a running app).
+rfd = { version = "0.17", default-features = false, features = ["common-controls-v6"] }
+if-addrs = "0.15"
+rcgen = "0.14"
+x509-parser = "0.18"
+rustls-pki-types = { version = "1", features = ["std"] }
+qrcode = { version = "0.15", default-features = false, features = ["svg"] }
+chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+dirs = "6"
+cpal = "0.15"
+reddv-web = { path = "../reddv-web" }
+
+# What Windows reports for RedDV's speaker and microphone (muted, volume 0).
+[target.'cfg(windows)'.dependencies]
+windows = { version = "0.62", features = ["Win32_Foundation", "Win32_Devices_FunctionDiscovery", "Win32_Media_Audio", "Win32_Media_Audio_Endpoints", "Win32_System_Com", "Win32_System_Com_StructuredStorage", "Win32_System_Variant", "Win32_UI_Shell_PropertiesSystem"] }

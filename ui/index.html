@@ -1,0 +1,559 @@
+<!doctype html>
+<!--
+  SPDX-License-Identifier: CPAL-1.0
+  Copyright (c) 2026 Lindsay Harvey VK2AMV
+
+  The contents of this file are subject to the Common Public Attribution
+  License Version 1.0 (the "License"); you may not use this file except in
+  compliance with the License. You may obtain a copy of the License at
+  https://opensource.org/license/cpal-1-0 or in the LICENSE file distributed
+  with RedDV. The License is based on the Mozilla Public License Version 1.1
+  but Sections 14 and 15 have been added to cover use of software over a
+  computer network and provide for limited attribution for the Original
+  Developer. In addition, Exhibit A has been modified to be consistent with
+  Exhibit B.
+
+  Software distributed under the License is distributed on an "AS IS" basis,
+  WITHOUT WARRANTY OF ANY KIND, either express or implied. See the License
+  for the specific language governing rights and limitations under the
+  License.
+
+  The Original Code is RedDV. The Original Developer is the Initial
+  Developer. The Initial Developer of the Original Code is Lindsay Harvey
+  VK2AMV. All portions of the code written by Lindsay Harvey VK2AMV are
+  Copyright (c) 2026. All Rights Reserved.
+  Contributor(s): none.
+
+  Attribution (Exhibit B): Based on RedDV by Lindsay Harvey VK2AMV,
+  https://reddv.harveylabs.net. It must be shown as the License requires.
+-->
+
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>RedDV</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header class="menubar" role="menubar">
+    <nav class="menus" id="menus">
+      <div class="menu">
+        <button class="menu-title" aria-haspopup="true" data-i18n="menu">Menu</button>
+        <div class="menu-list" role="menu">
+          <button role="menuitem" data-action="setup">Setup<kbd>Ctrl+S</kbd></button>
+          <button role="menuitem" data-action="wizard">Setup wizard…</button>
+          <button role="menuitem" data-action="data">Data manager…</button>
+          <button role="menuitem" data-action="monitor" data-i18n="open.browser.monitor">Open browser monitor</button>
+          <hr>
+          <button role="menuitem" data-action="exit" data-i18n="exit">Exit</button>
+        </div>
+      </div>
+      <div class="menu">
+        <button class="menu-title" aria-haspopup="true" data-i18n="update">Update</button>
+        <div class="menu-list" role="menu">
+          <button role="menuitem" data-update="lists" title="Reflectors (YSF, NXDN, P25, M17, XLX, URF, Vexillum) and DMR networks (SystemX, ADN, DMR+, VK-DMR and others)">Update RedDV lists</button>
+          <button role="menuitem" data-update="dStar">Update D-STAR REF, DCS and XRF hosts</button>
+          <button role="menuitem" data-update="callers">Update call database</button>
+          <button role="menuitem" data-update="dmr">Update BrandMeister and FreeDMR masters</button>
+          <button role="menuitem" data-update="fusion">Update Fusion FCS rooms</button>
+          <button role="menuitem" data-update="allstar">Update AllStarLink nodes</button>
+          <hr>
+          <button role="menuitem" data-update="all">Update everything</button>
+        </div>
+      </div>
+      <div class="menu" id="ambe-menu">
+        <button class="menu-title" aria-haspopup="true" data-i18n="ambe">AMBE</button>
+        <div class="menu-list wide" role="menu">
+          <label class="menu-field">Recording device
+            <select id="sound-in"><option value="">System default</option></select>
+          </label>
+          <label class="menu-field">Playback device
+            <select id="sound-out"><option value="">System default</option></select>
+          </label>
+          <p class="menu-field muted" id="audio-note"></p>
+        </div>
+      </div>
+      <div class="menu">
+        <button class="menu-title" aria-haspopup="true" data-i18n="about">About</button>
+        <div class="menu-list" role="menu">
+          <button role="menuitem" data-action="about" data-i18n="about.reddv">About RedDV</button>
+        </div>
+      </div>
+      <div class="menu" id="sim-menu" hidden>
+        <button class="menu-title sim" aria-haspopup="true" data-i18n="simulate">Simulate</button>
+        <div class="menu-list wide" role="menu">
+          <button role="menuitem" data-sim="call" data-i18n="incoming.dmr.call.n0test.tg.91">Incoming DMR call (N0TEST → TG 91)</button>
+          <button role="menuitem" data-sim="call2" data-i18n="incoming.dmr.call.n1test.tg.505">Incoming DMR call (N1TEST → TG 505, TS2)</button>
+          <hr>
+          <button role="menuitem" data-sim="nak" data-i18n="master.re.register.request.recoverable">Master re-register request (recoverable)</button>
+          <button role="menuitem" data-sim="close" data-i18n="master.closes.the.link.recoverable">Master closes the link (recoverable)</button>
+          <hr>
+          <button role="menuitem" data-sim="refdstar">Incoming D-STAR reflector call (N0REF, 3 s)</button>
+          <button role="menuitem" data-sim="reffusion">Incoming Fusion reflector call (N0YSF, 3 s)</button>
+          <button role="menuitem" data-sim="refp25">Incoming P25 reflector call (3109905, 3 s)</button>
+          <button role="menuitem" data-sim="refanalog">Incoming Analogue call (node 2002, 3 s)</button>
+        </div>
+      </div>
+    </nav>
+    <div class="brand">
+      <span class="logo" aria-hidden="true"><i></i><i></i><i></i><i></i></span>
+      <strong>RedDV</strong>
+      <span class="ver" id="byline">by Lindsay VK2AMV</span>
+      <span class="pill sim" id="sim-pill" hidden title="Device and network are in-process fixtures">SIMULATED</span>
+    </div>
+  </header>
+
+  <div class="remote-banner" id="remote-banner" role="status" aria-live="polite" hidden>
+    <span class="rb-dot" aria-hidden="true"></span>
+    <span class="rb-text"><b id="rb-who"></b> <span id="rb-detail" class="rb-detail"></span></span>
+    <span class="spacer"></span>
+    <label class="rb-monitor" title="Hear the station on this PC too. The remote is not affected."><input type="checkbox" id="rb-monitor"> Listen here</label>
+    <button class="btn small primary" id="rb-take-back">Take back control</button>
+  </div>
+  <div class="remote-banner blocked" id="remote-blocked" role="status" hidden>
+    <span id="rb-blocked-text"></span>
+    <span class="spacer"></span>
+    <button class="btn small" id="rb-unblock">Allow remote control now</button>
+  </div>
+
+  <main>
+    <section class="panel controlbar" aria-label="Device and mode">
+      <div class="control-row">
+        <label class="switch big" title="Ctrl+P / Ctrl+Shift+P">
+          <input type="checkbox" id="serial">
+          <span class="track"></span>
+          <span class="switch-label"><b data-i18n="device">Device</b><small id="device-label"></small></span>
+        </label>
+        <label class="field">
+          <span data-i18n="mode">Mode</span>
+          <select id="mode" title="Ctrl+M"></select>
+        </label>
+        <button class="btn small warn" id="reconnect-pending" hidden title="">Reconnect to apply Setup</button>
+      </div>
+      <!-- Controls for the selected mode. The row keeps its height when empty so
+           the layout does not jump; each mode fills it with its own controls. -->
+      <div class="mode-context" id="mode-context" aria-label="Controls for the selected mode">
+      <div class="linkbar" id="linkbar" hidden>
+        <div class="segmented" id="families" role="radiogroup" aria-label="Reflector family"></div>
+        <div class="field grow" id="reflector-field">
+          <label for="reflector" id="reflector-label" data-i18n="reflector">Reflector</label>
+          <div class="combo" id="reflector-combo">
+            <input id="reflector" autocomplete="off" spellcheck="false" role="combobox" aria-autocomplete="list"
+              aria-expanded="false" aria-controls="reflector-menu" title="Ctrl+R: pick from the list or type to filter">
+            <button type="button" class="combo-toggle" id="reflector-toggle" tabindex="-1" aria-label="Show all reflectors">▾</button>
+            <div class="combo-menu" id="reflector-menu" hidden>
+              <div class="combo-head muted small" id="reflector-count"></div>
+              <ul role="listbox" id="reflector-options"></ul>
+            </div>
+          </div>
+        </div>
+        <span class="reflector-info muted small" id="reflector-info" hidden></span>
+        <label class="field" id="module-field">
+          <span data-i18n="module">Module</span>
+          <select id="module"></select>
+        </label>
+        <button class="btn primary" id="link" title="Ctrl+L" data-i18n="link">Link</button>
+        <button class="btn" id="unlink" title="Ctrl+U" data-i18n="unlink">Unlink</button>
+        <!-- M17: where calls go. -->
+        <div class="field m17-to" id="m17-to-field" hidden>
+          <label for="m17-to" data-i18n="m17To">To</label>
+          <div class="m17-to-row">
+            <div class="segmented" id="m17-to-quick" role="radiogroup" aria-label="M17 destination">
+              <button type="button" role="radio" data-to="@ALL" title="@ALL: everyone on the module (normal calls)" data-i18n="m17ToAll">All</button>
+              <button type="button" role="radio" data-to="#PARROT" title="#PARROT: the reflector plays your call back to you only" data-i18n="m17ToParrot">Parrot</button>
+            </div>
+            <input id="m17-to" autocomplete="off" spellcheck="false" maxlength="9" title="M17 destination: @ALL, #PARROT or a callsign. Linking sets it back to @ALL.">
+          </div>
+        </div>
+      </div>
+      <!-- DMR: the dial and time slots. The network and server are picked in
+           the DMR tile; the Talkgroups tab keeps the statics. -->
+      <div class="dmr-bar" id="dmr-bar" hidden>
+        <div class="field">
+          <span data-i18n="dmr.dial">DMR dial</span>
+          <div class="dial">
+            <input id="dial" list="dial-history" inputmode="numeric" autocomplete="off" placeholder="ID">
+            <datalist id="dial-history"></datalist>
+            <div class="segmented" role="radiogroup" aria-label="Call type">
+              <button data-calltype="group" title="Ctrl+G" data-i18n="group">Group</button>
+              <button data-calltype="private" title="Ctrl+Shift+G" data-i18n="private">Private</button>
+            </div>
+            <button class="btn" id="dial-last" title="Ctrl+Shift+L" data-i18n="last.heard">Last heard</button>
+          </div>
+        </div>
+        <div class="field">
+          <span data-i18n="transmit.on">Transmit on</span>
+          <div class="segmented" role="radiogroup" aria-label="Transmit slot">
+            <button data-txslot="1">TS1</button>
+            <button data-txslot="2">TS2</button>
+          </div>
+        </div>
+        <label class="field" title="Both: the first call to arrive holds the speaker until it ends, then a call on the other slot takes over">
+          <span data-i18n="play.on">Play on</span>
+          <select id="rx-slots" class="slot-select">
+            <option value="both">Both slots</option>
+            <option value="ts1">TS1 only</option>
+            <option value="ts2">TS2 only</option>
+          </select>
+        </label>
+        <div class="row" id="unlink-row">
+          <button class="btn" data-unlink="1">Unlink TS1</button>
+          <button class="btn" data-unlink="2">Unlink TS2</button>
+        </div>
+        <p class="muted small dmr-notes"><span class="tg-name" id="dial-name"></span> <span id="slot-note"></span></p>
+      </div>
+      <p class="notice small tx-note" id="tx-note" hidden></p>
+      </div>
+      <div class="ptt-stack">
+        <button class="ptt" id="ptt" title="Push to talk (Space)"><span class="ptt-main" id="ptt-main">PTT</span><span class="ptt-sub" id="ptt-sub"></span></button>
+        <button class="btn reply" id="reply" title="Reply on the path the last call came in on (Shift+Space)" disabled>Reply</button>
+        <div class="hold small off" id="hold">
+          <span id="hold-text"></span>
+          <button class="btn" id="hold-reset" title="Stop muting the other paths now">Reset</button>
+        </div>
+      </div>
+    </section>
+
+    <section class="tiles" id="tiles" aria-label="Protocols"></section>
+
+    <section class="panel monitor" aria-label="Activity">
+      <div class="activity" id="activity">
+        <div class="state-row"><div class="state" id="state">LISTENING</div><span class="slot-badge" id="rx-slot" hidden title="Time slot of the call being received"></span></div>
+        <div class="bars">
+          <div class="bar"><span data-i18n="rx">RX</span><div class="meter"><i id="rx-bar"></i></div></div>
+          <div class="bar"><span data-i18n="tx">TX</span><div class="meter"><i id="tx-bar"></i></div></div>
+        </div>
+        <div class="ber" id="ber">BER</div>
+      </div>
+      <dl class="readouts">
+        <div><dt>Device</dt><dd id="firmware">Not detected</dd></div>
+        <div><dt>Master</dt><dd id="master"></dd></div>
+        <div><dt title="Where the call being heard was sent (not where PTT goes)">Heard on</dt><dd id="destination"></dd></div>
+        <div><dt>Frequency</dt><dd id="frequency"></dd></div>
+      </dl>
+      <div class="station" aria-label="Station">
+        <div class="callsign" id="st-call">—</div>
+        <dl>
+          <div><dt>Name</dt><dd id="st-name"></dd></div>
+          <div><dt>City</dt><dd id="st-city"></dd></div>
+          <div><dt>Country</dt><dd id="st-country"></dd></div>
+          <div><dt>Info</dt><dd id="st-info"></dd></div>
+          <div><dt>Mode</dt><dd id="st-mode"></dd></div>
+          <div><dt>Codec</dt><dd id="st-codec"></dd></div>
+        </dl>
+      </div>
+    </section>
+
+    <section class="panel tabs-panel">
+      <div class="tabs" role="tablist">
+        <button role="tab" data-tab="lastheard" aria-selected="true" data-i18n="lastheard">Lastheard</button>
+        <button role="tab" data-tab="audio" data-i18n="audio">Audio</button>
+        <button role="tab" data-tab="tg" data-i18n="talkgroups">Talkgroups</button>
+        <button role="tab" data-tab="bm" data-i18n="bm.lookup">BM lookup</button>
+        <button role="tab" data-tab="aprs">APRS chat<span class="dot-badge" id="aprs-badge" hidden></span></button>
+      </div>
+
+      <div class="tab" id="tab-lastheard" role="tabpanel">
+        <div class="lh-search">
+          <input type="search" id="lh-search" placeholder="Search the call log: callsign, name, mode or talkgroup" aria-label="Search the call log" autocomplete="off" spellcheck="false">
+          <span class="muted small" id="lh-search-note"></span>
+        </div>
+        <div class="table-wrap" id="lh-results-wrap" hidden>
+          <table class="grid" id="lh-results">
+            <thead><tr><th>When</th><th data-i18n="call">Call</th><th data-i18n="name">Name</th><th data-i18n="mode">Mode</th><th>Destination</th><th>Length</th><th class="reply-col"><span class="sr-only">Reply</span></th></tr></thead>
+            <tbody></tbody>
+          </table>
+          <p class="empty" id="lh-results-empty" hidden>No calls in the call log match.</p>
+        </div>
+        <div class="table-wrap" id="lh-live-wrap">
+          <table class="grid" id="lastheard">
+            <thead><tr><th data-i18n="time">Time</th><th data-i18n="call">Call</th><th data-i18n="name">Name</th><th data-i18n="mode">Mode</th><th data-i18n="slot">TS</th><th class="reply-col"><span class="sr-only">Reply</span></th></tr></thead>
+            <tbody></tbody>
+          </table>
+          <p class="empty" id="lastheard-empty">No stations heard yet. Double-click a row to look the station up.</p>
+        </div>
+      </div>
+
+      <div class="tab" id="tab-audio" role="tabpanel" hidden>
+        <div class="ambe-grid">
+          <div class="card">
+            <h3 data-i18n="transmit">Transmit</h3>
+            <div class="row"><span class="muted" data-i18n="tx.time">TX time</span><span class="mono" id="tx-timer">--:--:--</span></div>
+            <div class="row"><span class="muted" data-i18n="mic.level">Mic level</span><div class="meter small"><i id="mic-bar"></i></div></div>
+            <label class="check" title="Silences this PC's speaker. Transmit is off while it is on: you would not hear whether the channel is in use. A remote in control is not affected."><input type="checkbox" id="mute"> Speaker mute</label>
+            <div class="row nr-head"><span class="muted" data-i18n="noise.cancellation">Noise reduction</span><span class="muted small" title="F2 steps up, F3 steps down" data-i18n="f2.f3">F2 / F3</span></div>
+            <div class="nr-levels" id="nr-levels" role="radiogroup" aria-label="Noise reduction level">
+              <button type="button" role="radio" data-level="off">Off</button>
+              <button type="button" role="radio" data-level="low" title="Removes about 6 dB of background noise">Low</button>
+              <button type="button" role="radio" data-level="medium" title="Removes about 14 dB of background noise (default)">Medium</button>
+              <button type="button" role="radio" data-level="high" title="Removes as much as possible; can soften quiet word endings">High</button>
+            </div>
+            <div class="nr-test">
+              <button type="button" class="btn small" id="nr-test" title="Click: 5 s test. Press and hold: record while held, up to 20 s.">Test</button>
+              <span class="muted small" id="nr-msg" aria-live="polite">Click to record 5 s of your microphone, or hold to record longer (up to 20 s); it then plays without and with noise reduction. Nothing is transmitted or saved.</span>
+            </div>
+            <div class="shortcuts" id="shortcuts" aria-label="Mode shortcuts"></div>
+            <div class="codecs" id="codecs" aria-label="Vocoder per mode"></div>
+            <div class="codec-legend small muted" id="codec-legend" hidden><span><i class="voc-hardware"></i>Hardware</span><span><i class="voc-software"></i>Software</span><span><i class="voc-none"></i>None</span></div>
+          </div>
+          <div class="card">
+            <h3 data-i18n="vox">VOX</h3>
+            <label class="check"><input type="checkbox" id="vox"> Enable VOX</label>
+            <label class="slider"><span data-i18n="threshold">Threshold</span><input type="range" id="vox-threshold" min="10" max="30000" step="10"><output id="vox-threshold-v"></output></label>
+            <label class="slider"><span data-i18n="hang.ms">Hang (ms)</span><input type="range" id="vox-hang" min="500" max="4000" step="100"><output id="vox-hang-v"></output></label>
+          </div>
+          <div class="card">
+            <h3 data-i18n="gains">Gains</h3>
+            <table class="gains" id="gains">
+              <thead><tr><th></th><th data-i18n="microphone">Microphone</th><th data-i18n="speaker">Speaker</th><th data-i18n="mute">Mute</th></tr></thead>
+              <tbody></tbody>
+            </table>
+            <p class="muted small" data-i18n="gains.note">Gains are in dB. A muted mode's calls still show, without audio, and it cannot transmit until you unmute it: you would not hear whether the channel is in use.</p>
+          </div>
+        </div>
+      </div>
+
+      <div class="tab" id="tab-tg" role="tabpanel" hidden>
+       <!-- One panel for every DMR network, built by the station
+            (reddv_core::talkgroups): statics only; dynamic
+            links are made by dialling and keying up above. -->
+       <div class="tg-layout">
+        <div class="tg-main">
+        <div class="tg-head">
+          <div>
+            <h3 class="tg-title" id="tg-title">Talkgroups</h3>
+            <p class="muted small" id="tg-info"></p>
+          </div>
+          <button class="btn" id="tg-refresh" data-i18n="refresh">Refresh</button>
+        </div>
+        <p class="notice small" id="tg-note" hidden></p>
+        <p class="notice small warning" id="tg-error" hidden></p>
+        <div class="tg-link" id="tg-add" hidden>
+          <label class="field"><span data-i18n="talkgroup">Talkgroup</span><input id="tg-input" inputmode="numeric" autocomplete="off" placeholder="e.g. 3100"></label>
+          <label class="field" id="tg-slot-field"><span data-i18n="slot">Slot</span><select id="tg-slot"></select></label>
+          <span class="field tg-simplex" id="tg-simplex" hidden><span data-i18n="slot">Slot</span><b>TS2 (simplex)</b></span>
+          <button class="btn primary" id="tg-link">Add static</button>
+          <span class="muted small" id="tg-input-name"></span>
+        </div>
+        <p class="muted small" id="tg-limit" hidden></p>
+        <div class="table-wrap" id="tg-table-wrap">
+          <table class="grid" id="tg-subs">
+            <thead><tr><th data-i18n="tg">TG</th><th data-i18n="name">Name</th><th data-i18n="type">Type</th><th data-i18n="slot">Slot</th><th></th></tr></thead>
+            <tbody></tbody>
+          </table>
+          <p class="empty" id="tg-empty">No static talkgroups on this hotspot.</p>
+        </div>
+        <p class="muted small" id="tg-keyed" hidden></p>
+        <div class="row tg-actions">
+          <span id="tg-actions"></span>
+          <span class="small" id="tg-msg"></span>
+        </div>
+        </div>
+       </div>
+      </div>
+
+      <div class="tab" id="tab-bm" role="tabpanel" hidden>
+        <div class="bm-grid">
+          <div>
+            <input id="tg-filter" placeholder="Filter talkgroups by number or name" autocomplete="off">
+            <div class="table-wrap"><table class="grid pick" id="tg-table"><thead><tr><th data-i18n="tg">TG</th><th data-i18n="name">Name</th></tr></thead><tbody></tbody></table></div>
+            <p class="muted small" data-i18n="pick.a.talkgroup.to.dial.it.as.a.group.c">Pick a talkgroup to dial it as a group call.</p>
+          </div>
+          <div>
+            <input id="call-search" placeholder="Callsign prefix (3+ characters)" autocomplete="off">
+            <div class="table-wrap"><table class="grid pick" id="call-table"><thead><tr><th data-i18n="call">Call</th><th data-i18n="name">Name</th><th data-i18n="dmr.id">DMR ID</th><th></th></tr></thead><tbody></tbody></table></div>
+            <p class="muted small" data-i18n="pick.a.station.to.dial.it.as.a.private.c">Pick a station to dial it as a private call.</p>
+          </div>
+        </div>
+      </div>
+
+      <div class="tab" id="tab-aprs" role="tabpanel" hidden>
+        <div class="aprs" id="aprs">
+          <p class="notice" id="aprs-off">APRS is off. Turn it on in Setup › D-STAR to use chat.</p>
+          <div class="aprs-body">
+            <div class="transcript" id="transcript"><p class="muted" data-i18n="no.messages">No messages.</p></div>
+            <div class="compose">
+              <input id="aprs-to" list="aprs-recipients" placeholder="To (callsign)">
+              <datalist id="aprs-recipients"></datalist>
+              <input id="aprs-msg" placeholder="Message — press Enter to send" maxlength="67">
+            </div>
+            <p class="muted small" id="aprs-status"></p>
+          </div>
+        </div>
+      </div>
+
+    </section>
+  </main>
+
+  <footer class="statusbar">
+    <span class="status-dot" id="status-dot"></span>
+    <span id="general-status">Starting…</span>
+    <span class="spacer"></span>
+    <!-- Copyright and attribution (CPAL-1.0, see LICENSE). A fork or other copy must show the full
+         Exhibit B credit here: "Copyright (c) 2026 Lindsay Harvey VK2AMV · Based on RedDV by Lindsay
+         Harvey VK2AMV · https://reddv.harveylabs.net". RedDV itself shows only its copyright and URL. -->
+    <span class="attribution" title="RedDV is licensed under the Common Public Attribution License 1.0 (CPAL-1.0). See the LICENSE file.">© 2026 Lindsay Harvey VK2AMV · <a href="https://reddv.harveylabs.net" target="_blank" rel="noopener">reddv.harveylabs.net</a></span>
+    <span class="muted small" id="listeners"></span>
+    <span class="muted" id="callsign"></span>
+  </footer>
+
+  <dialog id="setup" class="dialog setup">
+    <form method="dialog" id="setup-form">
+      <header><h2 data-i18n="setup">Setup</h2><span class="muted small" id="settings-path"></span></header>
+      <div class="setup-body">
+        <nav class="setup-nav" id="setup-nav"></nav>
+        <div class="setup-pages" id="setup-pages"></div>
+      </div>
+      <div class="setup-messages" id="setup-messages"></div>
+      <div class="setup-page plugins-page" id="setup-plugins" hidden>
+        <p class="muted small plugins-live">Changes on this page take effect immediately: they never need a relink, and Save or Cancel does not affect them.</p>
+        <div class="plugins-head">
+          <div>
+            <h3 class="tg-title">Vocoders</h3>
+            <p class="muted small">Your plugins: <span class="mono" id="plugins-dir"></span></p>
+            <p class="muted small" id="plugins-system-row">For all users of this PC: <span class="mono" id="plugins-system-dir"></span></p>
+          </div>
+          <button class="btn" id="plugins-rescan" title="Read the plugin manifests again">Rescan</button>
+        </div>
+        <p class="notice" id="imbe-missing" hidden><b>IMBE plugin missing.</b> P25 needs the IMBE vocoder plugin, which is installed separately from RedDV. Install it into one of the plugins folders above (yours, or the one for all users), then press Rescan.</p>
+        <div id="plugins-problems"></div>
+        <h4 class="plugins-sub">Codecs</h4>
+        <p class="muted small">Choose who vocodes each codec. <b>Auto</b> uses the hardware vocoder first, then plugins in order. Untick a provider to stop using it for that codec (takes effect from the next voice frame).</p>
+        <div class="table-wrap">
+          <table class="grid" id="codec-table">
+            <thead><tr><th>Codec</th><th>Modes</th><th>Use</th><th>Providers</th></tr></thead>
+            <tbody></tbody>
+          </table>
+        </div>
+        <h4 class="plugins-sub">Plugins</h4>
+        <div id="plugin-list"></div>
+        <div class="row plugin-add">
+          <input id="plugin-manifest" placeholder="Add a plugin from elsewhere: path to reddv-plugin.json" spellcheck="false">
+          <button class="btn" id="plugin-add">Add</button>
+        </div>
+      </div>
+
+      <footer>
+        <button type="button" class="btn" id="setup-cancel" title="Ctrl+X" data-i18n="cancel">Cancel</button>
+        <button type="button" class="btn" id="setup-apply" data-i18n="save.apply">Save and apply</button>
+        <button type="button" class="btn primary" id="setup-save" title="Ctrl+S" data-i18n="save.close">Save and close</button>
+      </footer>
+    </form>
+  </dialog>
+
+  <dialog id="wizard" class="dialog wizard">
+    <form method="dialog">
+      <header><h2 id="wizard-title">Welcome</h2><span class="muted small" id="wizard-step"></span></header>
+      <ol class="wizard-progress" id="wizard-progress"></ol>
+      <div class="wizard-body" id="wizard-body"></div>
+      <div class="setup-messages" id="wizard-messages"></div>
+      <footer>
+        <button type="button" class="btn wizard-skip" id="wizard-cancel">Not now</button>
+        <button type="button" class="btn" id="wizard-back">Back</button>
+        <button type="button" class="btn primary" id="wizard-next">Next</button>
+      </footer>
+    </form>
+  </dialog>
+
+  <dialog id="reconnect-dialog" class="dialog">
+    <form method="dialog">
+      <h2>Reconnect to apply these settings?</h2>
+      <p>Setup is saved. These settings are used when RedDV connects, so they take effect after a disconnect and reconnect:</p>
+      <ul class="update-files small" id="reconnect-list"></ul>
+      <p class="muted small"><b>Reconnect now</b> disconnects everything, connects again with the new settings, and turns the same modes and links back on. <b>Later</b> keeps the current connection; the new settings apply the next time you turn the device off and on.</p>
+      <footer>
+        <button class="btn" value="later">Later</button>
+        <button class="btn primary" value="now">Reconnect now</button>
+      </footer>
+    </form>
+  </dialog>
+
+  <dialog id="update-confirm" class="dialog">
+    <form method="dialog">
+      <h2 id="update-confirm-title">Update</h2>
+      <p>These lists will be replaced:</p>
+      <ul class="update-files small" id="update-confirm-files"></ul>
+      <p class="notice small" id="update-confirm-note" hidden></p>
+      <footer>
+        <button class="btn" value="cancel">Cancel</button>
+        <button class="btn primary" value="ok" id="update-confirm-ok">Update</button>
+      </footer>
+    </form>
+  </dialog>
+
+  <dialog id="panel-dialog" class="dialog">
+    <form method="dialog">
+      <h2 id="panel-title"></h2>
+      <div id="panel-body"></div>
+      <footer id="panel-footer"></footer>
+    </form>
+  </dialog>
+
+  <dialog id="confirm-dialog" class="dialog">
+    <form method="dialog">
+      <h2 id="confirm-title"></h2>
+      <p id="confirm-text"></p>
+      <footer>
+        <button class="btn" value="cancel">Cancel</button>
+        <button class="btn primary" value="ok" id="confirm-ok">OK</button>
+      </footer>
+    </form>
+  </dialog>
+
+  <dialog id="stale-dialog" class="dialog">
+    <form method="dialog">
+      <h2>Callsign list is out of date</h2>
+      <p id="stale-text"></p>
+      <footer>
+        <button class="btn" value="skip">Skip</button>
+        <button class="btn primary" value="update">Update now</button>
+      </footer>
+    </form>
+  </dialog>
+
+  <dialog id="update" class="dialog update">
+    <form method="dialog">
+      <h2 id="update-title">Update</h2>
+      <p class="muted small" id="update-source"></p>
+      <table class="update-table">
+        <thead><tr><th>List</th><th>Status</th></tr></thead>
+        <tbody id="update-rows"></tbody>
+      </table>
+      <p id="update-summary"></p>
+      <footer><button class="btn primary" value="ok" id="update-close" disabled>Close</button></footer>
+    </form>
+  </dialog>
+
+  <dialog id="about" class="dialog about">
+    <form method="dialog">
+      <div class="about-head">
+        <span class="logo large" aria-hidden="true"><i></i><i></i><i></i><i></i></span>
+        <div><h2>RedDV</h2><p class="muted" id="about-version"></p></div>
+      </div>
+      <p>RedDV is an independent digital voice client for amateur radio. It connects a vocoder to DMR, D-STAR, System Fusion, NXDN, P25 and M17 networks, links to analogue FM networks, and shows who is on the air.</p>
+      <h3 class="about-credits">Data sources</h3>
+      <ul class="muted small about-credits">
+        <li>Reflector and network lists: the RedDV list service, assembled from <a href="https://dvref.com" target="_blank" rel="noopener">DVRef</a> (data under <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a>), the XLX reflector directory, FreeSTAR and ADN Systems. Each list names its sources.</li>
+        <li>D-STAR and FCS host lists: <a href="https://www.pistar.uk" target="_blank" rel="noopener">Pi-Star</a>.</li>
+        <li>DMR IDs and callsigns: <a href="https://radioid.net" target="_blank" rel="noopener">RadioID.net</a>.</li>
+        <li>BrandMeister masters and talkgroups: the <a href="https://brandmeister.network" target="_blank" rel="noopener">BrandMeister</a> API. FreeDMR masters: <a href="https://freedmr.uk" target="_blank" rel="noopener">FreeDMR</a>.</li>
+        <li>AllStarLink nodes: <a href="https://www.allstarlink.org" target="_blank" rel="noopener">AllStarLink</a>.</li>
+      </ul>
+      <p class="muted small">The data belongs to these sources. RedDV is not affiliated with them.</p>
+      <!-- Copyright and attribution (CPAL-1.0, see LICENSE). A fork or other copy must show the full
+         Exhibit B credit here: "Copyright (c) 2026 Lindsay Harvey VK2AMV · Based on RedDV by Lindsay
+         Harvey VK2AMV · https://reddv.harveylabs.net". RedDV itself shows only its copyright and URL. -->
+      <p class="about-attribution">Copyright (c) 2026 Lindsay Harvey VK2AMV<br><a href="https://reddv.harveylabs.net" target="_blank" rel="noopener">https://reddv.harveylabs.net</a></p>
+      <p class="muted small">RedDV is licensed under the Common Public Attribution License 1.0 (CPAL-1.0): you may use, change and share it, and the source of changed versions must stay available. Forks must credit RedDV on screen as Exhibit B of the LICENSE file sets out. The open-source components RedDV uses are listed in THIRD-PARTY-LICENSES.txt.</p>
+      <footer><button class="btn primary" value="ok" autofocus data-i18n="ok">OK</button></footer>
+    </form>
+  </dialog>
+
+  <script src="i18n/en.js"></script>
+  <script src="i18n.js"></script>
+  <script src="setup-schema.js"></script>
+  <script src="app.js"></script>
+  <script src="wizard.js"></script>
+</body>
+</html>

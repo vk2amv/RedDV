@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=RedDV Data manager
+Comment=RedDV call log, lists and settings
+Exec=reddv --data
+Icon=reddv
+Terminal=false
+Categories=HamRadio;Utility;

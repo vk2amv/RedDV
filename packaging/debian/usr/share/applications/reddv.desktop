@@ -1,0 +1,17 @@
+[Desktop Entry]
+Type=Application
+Name=RedDV
+Comment=Digital voice for amateur radio
+Exec=reddv
+Icon=reddv
+Terminal=false
+Categories=HamRadio;Network;AudioVideo;
+Actions=data;safe;
+
+[Desktop Action data]
+Name=Data manager
+Exec=reddv --data
+
+[Desktop Action safe]
+Name=RedDV (safe graphics)
+Exec=env REDDV_SAFE_GRAPHICS=1 reddv

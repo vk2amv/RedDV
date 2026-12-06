@@ -1,0 +1,5 @@
+/target
+/node_modules
+*.download
+/crates/reddv-app/gen
+/.claude

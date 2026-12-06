@@ -1,0 +1,40 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "RedDV",
+  "version": "0.1.0",
+  "identifier": "net.reddv.desktop",
+  "build": {
+    "frontendDist": "../../ui"
+  },
+  "app": {
+    "withGlobalTauri": true,
+    "windows": [
+      {
+        "label": "main",
+        "title": "RedDV",
+        "width": 1180,
+        "height": 820,
+        "minWidth": 960,
+        "minHeight": 680,
+        "visible": true
+      }
+    ],
+    "security": {
+      "csp": "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:"
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": "all",
+    "publisher": "Lindsay Harvey VK2AMV",
+    "copyright": "Copyright (c) 2026 Lindsay Harvey VK2AMV",
+    "license": "CPAL-1.0",
+    "licenseFile": "../../LICENSE",
+    "homepage": "https://reddv.harveylabs.net",
+    "shortDescription": "Digital voice client for DMR, D-STAR, Fusion and NXDN",
+    "icon": ["icons/32x32.png", "icons/128x128.png", "icons/128x128@2x.png", "icons/icon.png", "icons/icon.ico"],
+    "windows": {
+      "wix": { "language": "en-US" }
+    }
+  }
+}

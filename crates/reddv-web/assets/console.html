@@ -1,0 +1,281 @@
+<!doctype html>
+<!--
+  SPDX-License-Identifier: CPAL-1.0
+  Copyright (c) 2026 Lindsay Harvey VK2AMV
+
+  The contents of this file are subject to the Common Public Attribution
+  License Version 1.0 (the "License"); you may not use this file except in
+  compliance with the License. You may obtain a copy of the License at
+  https://opensource.org/license/cpal-1-0 or in the LICENSE file distributed
+  with RedDV. The License is based on the Mozilla Public License Version 1.1
+  but Sections 14 and 15 have been added to cover use of software over a
+  computer network and provide for limited attribution for the Original
+  Developer. In addition, Exhibit A has been modified to be consistent with
+  Exhibit B.
+
+  Software distributed under the License is distributed on an "AS IS" basis,
+  WITHOUT WARRANTY OF ANY KIND, either express or implied. See the License
+  for the specific language governing rights and limitations under the
+  License.
+
+  The Original Code is RedDV. The Original Developer is the Initial
+  Developer. The Initial Developer of the Original Code is Lindsay Harvey
+  VK2AMV. All portions of the code written by Lindsay Harvey VK2AMV are
+  Copyright (c) 2026. All Rights Reserved.
+  Contributor(s): none.
+
+  Attribution (Exhibit B): Based on RedDV by Lindsay Harvey VK2AMV,
+  https://reddv.harveylabs.net. It must be shown as the License requires.
+-->
+
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
+  <meta name="referrer" content="no-referrer">
+  <meta name="color-scheme" content="dark light">
+  <title>RedDV</title>
+  <link rel="stylesheet" href="console.css">
+</head>
+<body class="layout-wide level-listen" data-screen="loading">
+  <header class="top" id="top">
+    <div class="brand"><span class="logo" aria-hidden="true"><i></i><i></i><i></i><i></i></span><b>RedDV</b><span class="dot-sep">·</span><span id="station" class="station"></span></div>
+    <span id="listeners" class="muted small listeners"></span>
+    <span class="grow"></span>
+    <button id="play" class="play" type="button" aria-pressed="false" title="Turn the station audio off on this device">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9v6h4l5 4V5L8 9H4z"/><path class="waves" d="M16 8.5a5 5 0 0 1 0 7M18.5 6a8.5 8.5 0 0 1 0 12"/></svg>
+      <span id="play-label">Sound on</span>
+    </button>
+    <span id="conn" class="chip" role="status" aria-live="polite">Connecting…</span>
+    <div class="menu-wrap">
+      <button id="menu-btn" class="icon-btn" type="button" aria-haspopup="true" aria-expanded="false" aria-label="Menu">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="5" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="12" cy="19" r="2"/></svg>
+      </button>
+      <div id="menu" class="menu" role="menu" hidden>
+        <div class="menu-label">Layout</div>
+        <div class="seg" role="radiogroup" aria-label="Layout">
+          <button type="button" role="radio" data-layout="auto">Auto</button>
+          <button type="button" role="radio" data-layout="wide">Wide</button>
+          <button type="button" role="radio" data-layout="phone">Phone</button>
+        </div>
+        <div class="control-only">
+          <div class="menu-label">Update</div>
+          <button type="button" role="menuitem" data-update="all">Update everything</button>
+          <button type="button" role="menuitem" data-update="lists">Update RedDV lists</button>
+          <button type="button" role="menuitem" data-update="dmr">Update BrandMeister and FreeDMR masters</button>
+          <button type="button" role="menuitem" data-update="dStar">Update D-STAR REF, DCS and XRF hosts</button>
+          <button type="button" role="menuitem" data-update="fusion">Update Fusion FCS rooms</button>
+          <button type="button" role="menuitem" data-update="callers">Update call database</button>
+        </div>
+        <hr>
+        <button type="button" role="menuitem" id="remember-btn">Remember this device…</button>
+        <a role="menuitem" id="other-level" href="#"></a>
+        <button type="button" role="menuitem" id="signout-btn">Sign out</button>
+      </div>
+    </div>
+  </header>
+
+  <!-- Inline prompts: never a modal over the PTT button. -->
+  <div id="prompt" class="prompt" hidden role="dialog" aria-live="polite">
+    <p id="prompt-text"></p>
+    <input id="prompt-input" hidden autocomplete="off" spellcheck="false">
+    <div class="prompt-actions"><button type="button" id="prompt-cancel">Cancel</button><button type="button" class="primary" id="prompt-ok">OK</button></div>
+  </div>
+
+  <!-- Sign-in -->
+  <section id="signin" class="screen">
+    <div class="card narrow">
+      <h1 id="signin-title">Sign in</h1>
+      <p id="signin-station" class="muted small"></p>
+      <form id="signin-form" novalidate>
+        <label id="instance-row" class="field" hidden><span>Instance ID</span><input id="instance" inputmode="numeric" autocomplete="username" maxlength="8"></label>
+        <label id="pin-row" class="field" hidden><span>PIN</span><input id="pin" type="password" inputmode="numeric" autocomplete="current-password"></label>
+        <label id="password-row" class="field" hidden><span>Password</span><input id="password" type="password" autocomplete="current-password"></label>
+        <label id="totp-row" class="field" hidden><span>Authenticator code</span><input id="totp" inputmode="numeric" pattern="[0-9]*" autocomplete="one-time-code" maxlength="6"></label>
+        <label id="name-row" class="field" hidden><span>Name this device</span><input id="client-name" autocomplete="off" maxlength="40" placeholder="e.g. Laptop, Pixel 8"></label>
+        <label id="remember-row" class="check" hidden><input id="remember-me" type="checkbox"> Remember me on this device</label>
+        <p id="signin-msg" class="msg" role="alert"></p>
+        <button class="primary big" type="submit" id="signin-btn">Sign in</button>
+      </form>
+    </div>
+  </section>
+
+  <!-- Ended -->
+  <section id="ended" class="screen">
+    <div class="card narrow ended">
+      <h1 id="ended-title">Session ended</h1>
+      <p id="ended-msg"></p>
+      <p id="ended-countdown" class="countdown" aria-live="polite"></p>
+      <button id="reconnect" class="primary big" type="button">Reconnect</button>
+    </div>
+  </section>
+
+  <!-- The console -->
+  <main id="console" class="console">
+    <nav class="phone-tabs" role="tablist" aria-label="Sections">
+      <button type="button" role="tab" data-section="station" class="control-only">Station</button>
+      <button type="button" role="tab" data-section="heard">Heard</button>
+      <button type="button" role="tab" data-section="talkgroups">Talkgroups</button>
+      <button type="button" role="tab" data-section="audio">Audio</button>
+    </nav>
+
+    <section class="panel p-controls control-only" id="p-controls" data-section="station">
+      <div class="row">
+        <label class="switch-field"><span class="switch"><input type="checkbox" id="c-device"><i></i></span>
+          <span><b>Device</b><small id="device-label" class="muted"></small></span></label>
+        <label class="field"><span>Mode</span><select id="c-mode"></select></label>
+        <label class="field" id="c-family-row"><span id="c-family-label">Network</span><select id="c-family"></select></label>
+      </div>
+      <div class="row" id="c-link-row">
+        <div class="field grow" id="c-ref-row"><span id="c-ref-label">Reflector</span><div class="combo"><input id="c-ref" autocomplete="off" spellcheck="false" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="c-ref-menu" aria-labelledby="c-ref-label"><button type="button" class="combo-toggle" id="c-ref-toggle" tabindex="-1" aria-label="Show all reflectors">▾</button><div class="combo-menu" id="c-ref-menu" hidden><div class="combo-head" id="c-ref-count"></div><ul role="listbox" id="c-ref-options"></ul></div></div></div>
+        <span class="muted" id="c-ref-info" hidden></span>
+        <label class="field" id="c-mod-row"><span>Module</span><select id="c-mod"></select></label>
+        <span class="btns"><button type="button" id="c-link">Link</button><button type="button" id="c-unlink">Unlink</button></span>
+      </div>
+      <div class="row" id="c-to-row" hidden>
+        <div class="field"><span id="c-to-label">To</span>
+          <span class="inline"><span class="seg" id="c-to-quick" role="radiogroup" aria-labelledby="c-to-label"><button type="button" role="radio" data-to="@ALL">All</button><button type="button" role="radio" data-to="#PARROT">Parrot</button></span><input id="c-to" class="c-to" autocomplete="off" spellcheck="false" maxlength="9" aria-label="M17 destination: a callsign"></span></div>
+      </div>
+      <div class="row" id="c-dial-row">
+        <label class="field"><span id="c-dial-label">Talkgroup</span>
+          <span class="inline"><input id="c-dial" inputmode="numeric" autocomplete="off" list="c-dial-list"><datalist id="c-dial-list"></datalist><button type="button" id="c-dial-set">Set</button></span></label>
+        <div class="field"><span>Dial</span><button type="button" id="c-dial-last">Last heard</button></div>
+        <div class="field"><span>Call</span>
+          <span class="seg" role="radiogroup" aria-label="Call type"><button type="button" role="radio" data-calltype="group">Group</button><button type="button" role="radio" data-calltype="private">Private</button></span></div>
+        <div class="field" id="c-txslot-row"><span>TX slot</span>
+          <span class="seg" role="radiogroup" aria-label="TX slot"><button type="button" role="radio" data-txslot="1">TS1</button><button type="button" role="radio" data-txslot="2">TS2</button></span></div>
+        <label class="field"><span>Hear</span><select id="c-rxslots"><option value="both">Both slots</option><option value="ts1">TS1 only</option><option value="ts2">TS2 only</option></select></label>
+      </div>
+      <p id="c-dial-name" class="muted small dial-name"></p>
+      <div id="confirm-off" class="inline-confirm" hidden role="alertdialog" aria-labelledby="confirm-off-text">
+        <span id="confirm-off-text">Turn the device off? Every mode and link goes offline until you turn it on again.</span>
+        <span class="btns"><button type="button" id="confirm-off-no">Cancel</button><button type="button" class="danger" id="confirm-off-yes">Turn off</button></span>
+      </div>
+    </section>
+
+    <section class="panel p-ptt control-only" id="p-ptt">
+      <button id="ptt" class="ptt" type="button" aria-pressed="false">
+        <span class="ptt-main" id="ptt-main">PTT</span>
+        <span class="ptt-sub" id="ptt-sub"></span>
+      </button>
+      <button id="reply" class="reply" type="button" aria-pressed="false">Reply</button>
+      <div class="hold" id="hold"><span id="hold-text"></span><button type="button" id="hold-reset" class="small-btn">Reset</button></div>
+      <p class="tx-note small" id="tx-note"></p>
+    </section>
+
+    <section class="panel p-tiles" id="p-tiles" data-section="station"></section>
+
+    <section class="panel p-activity" id="p-activity">
+      <button type="button" class="station-line" id="station-line" title="Station"></button>
+      <p class="station-fault" id="station-fault" role="status" aria-live="polite" hidden></p>
+      <div class="meters">
+        <div class="act-state" id="act-state">LISTENING</div>
+        <div class="meter"><span>RX</span><i><b id="rx-bar"></b></i></div>
+        <div class="meter"><span>TX</span><i><b id="tx-bar"></b></i></div>
+        <div class="muted small"><span id="ber"></span> <span id="rx-slot"></span></div>
+      </div>
+      <div class="caller">
+        <div class="call" id="caller-call">—</div>
+        <div id="caller-name"></div>
+        <div class="muted small" id="caller-where"></div>
+        <div class="muted small" id="caller-info"></div>
+      </div>
+    </section>
+
+    <nav class="wide-tabs" role="tablist" aria-label="Tabs">
+      <button type="button" role="tab" data-tab="heard">Lastheard</button>
+      <button type="button" role="tab" data-tab="talkgroups">Talkgroups</button>
+      <button type="button" role="tab" data-tab="audio">Audio</button>
+    </nav>
+
+    <section class="panel p-heard tab" id="p-heard" data-tab="heard" data-section="heard">
+      <input type="search" id="search" placeholder="Search the call log: callsign, name, mode or talkgroup" autocomplete="off" spellcheck="false">
+      <div class="table-wrap">
+        <table class="grid"><thead><tr><th>Time</th><th>Call</th><th>Name</th><th>Mode</th><th class="col-dest">Destination</th><th>Slot</th><th class="col-reply control-only"></th></tr></thead><tbody id="heard"></tbody></table>
+      </div>
+      <p id="heard-empty" class="muted small empty">No stations heard yet.</p>
+    </section>
+
+    <!-- The station's Talkgroups panel: read-only when listening; its own tab on a phone too. -->
+    <section class="panel p-talkgroups tab" id="p-talkgroups" data-tab="talkgroups" data-section="talkgroups">
+      <div class="row tg-head"><h3 id="tg-title">Talkgroups</h3><button type="button" id="tg-refresh" class="small-btn">Refresh</button></div>
+      <p id="tg-info" class="muted small"></p>
+      <p id="tg-note" class="notice small" hidden></p>
+      <p id="tg-error" class="notice small warning" hidden></p>
+      <div id="tg-tools" class="row control-only" hidden>
+        <label class="field"><span>Talkgroup</span><input id="tg-input" inputmode="numeric" autocomplete="off"></label>
+        <label class="field" id="tg-slot-field"><span>Slot</span><select id="tg-slot"></select></label>
+        <span class="field" id="tg-simplex" hidden><span>Slot</span><b>TS2 (simplex)</b></span>
+        <span class="btns"><button type="button" id="tg-link">Add static</button></span>
+      </div>
+      <p id="tg-input-note" class="muted small control-only"></p>
+      <p id="tg-limit" class="muted small" hidden></p>
+      <table class="grid" id="tg-table"><thead><tr><th>TG</th><th>Name</th><th>Type</th><th>Slot</th><th class="control-only"></th></tr></thead><tbody id="tg-rows"></tbody></table>
+      <p id="tg-empty" class="muted small empty" hidden>No static talkgroups on this hotspot.</p>
+      <p id="tg-keyed" class="muted small" hidden></p>
+      <div id="tg-actions" class="btns control-only"></div>
+      <!-- Disconnect all and anything that transmits ask first, inline (never over PTT). -->
+      <div id="tg-confirm" class="inline-confirm control-only" hidden role="alertdialog" aria-labelledby="tg-confirm-text">
+        <span id="tg-confirm-text"></span>
+        <span class="btns"><button type="button" id="tg-confirm-no">Cancel</button><button type="button" class="danger" id="tg-confirm-yes">OK</button></span>
+      </div>
+      <p id="tg-msg" class="muted small"></p>
+    </section>
+
+    <section class="panel p-audio tab" id="p-audio" data-tab="audio" data-section="audio">
+      <h3>On this device</h3>
+      <div class="row">
+        <label class="field grow"><span>Volume</span><input type="range" id="volume" min="0" max="100" value="80"></label>
+        <label class="check"><input type="checkbox" id="mute-here"> Mute</label>
+      </div>
+      <div class="control-only">
+        <div class="row">
+          <label class="field grow"><span>Microphone gain <output id="mic-gain-v">0 dB</output></span><input type="range" id="mic-gain" min="-12" max="18" value="0"></label>
+          <div class="field grow"><span>Microphone level</span><div class="meter big-meter"><i><b id="mic-bar"></b></i></div></div>
+        </div>
+        <label class="check"><input type="checkbox" id="device-processing"> Use this device's echo cancellation, gain control and noise suppression</label>
+        <p class="muted small">Off is best: RedDV does its own noise reduction (below). Changing it applies from the next transmission.</p>
+      </div>
+      <div class="row">
+        <label class="field"><span>Smoothing buffer</span><select id="buffer"></select></label>
+        <p class="muted small grow" id="buffer-note"></p>
+      </div>
+      <div class="row">
+        <label class="field"><span>Audio format</span><select id="format"><option value="auto">Automatic (Opus where this browser has it)</option><option value="pcm">PCM (uncompressed)</option></select></label>
+        <p class="muted small grow" id="format-note"></p>
+      </div>
+      <div class="control-only">
+        <h3>At the station</h3>
+        <div class="field"><span>Noise reduction</span>
+          <span class="seg" role="radiogroup" aria-label="Noise reduction" id="noise-seg"><button type="button" role="radio" data-noise="off">Off</button><button type="button" role="radio" data-noise="low">Low</button><button type="button" role="radio" data-noise="medium">Medium</button><button type="button" role="radio" data-noise="high">High</button></span></div>
+        <div class="field"><span>Mute modes</span><div class="mutes" id="mutes"></div></div>
+        <p class="muted small">The station's own speaker is muted while you control it.</p>
+      </div>
+    </section>
+  </main>
+
+  <!-- Copyright and attribution (CPAL-1.0, see LICENSE). A fork or other copy must show the full
+         Exhibit B credit here: "Copyright (c) 2026 Lindsay Harvey VK2AMV · Based on RedDV by Lindsay
+         Harvey VK2AMV · https://reddv.harveylabs.net". RedDV itself shows only its copyright and URL. -->
+  <footer class="attribution" title="RedDV is licensed under the Common Public Attribution License 1.0 (CPAL-1.0).">© 2026 Lindsay Harvey VK2AMV · <a href="https://reddv.harveylabs.net" target="_blank" rel="noopener">reddv.harveylabs.net</a></footer>
+
+  <!-- Fixed bottom bar (phone): PTT and Reply for control, Listen for listen. -->
+  <!-- The phone layout moves the QSO hold line, Reply and PTT (or Listen) here. -->
+  <footer class="bottom" id="bottom">
+    <div class="bottom-row" id="bottom-row"></div>
+  </footer>
+
+  <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+  <!-- Covers the console until the browser allows sound: the tap that closes it starts the audio. -->
+  <button id="tap-overlay" class="tap-overlay" type="button" hidden>
+    <span class="tap-card">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9v6h4l5 4V5L8 9H4z"/><path class="waves" d="M16 8.5a5 5 0 0 1 0 7M18.5 6a8.5 8.5 0 0 1 0 12"/></svg>
+      <b>Tap to start listening</b>
+      <span>Your browser needs one tap before it can play the station's audio.</span>
+    </span>
+  </button>
+
+  <script src="player.js"></script>
+  <script src="console.js"></script>
+</body>
+</html>

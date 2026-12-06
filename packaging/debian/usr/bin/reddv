@@ -1,0 +1,7 @@
+#!/bin/sh
+# RedDV. REDDV_SAFE_GRAPHICS=1 (or the "RedDV (safe graphics)" menu entry)
+# turns off WebKit's GPU paths for VMs and remote desktops that draw a blank window.
+if [ "${REDDV_SAFE_GRAPHICS:-0}" = 1 ]; then
+  export WEBKIT_DISABLE_DMABUF_RENDERER=1 WEBKIT_DISABLE_COMPOSITING_MODE=1
+fi
+exec /opt/reddv/reddv "$@"
