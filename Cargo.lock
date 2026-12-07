@@ -3446,7 +3446,7 @@ dependencies = [
 
 [[package]]
 name = "reddv-app"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "chrono",
  "cpal",
@@ -3470,7 +3470,7 @@ dependencies = [
 
 [[package]]
 name = "reddv-core"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "chrono",
  "md-5",
@@ -3487,7 +3487,7 @@ dependencies = [
 
 [[package]]
 name = "reddv-testplugin"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "reddv-core",
  "serde_json",
@@ -3495,7 +3495,7 @@ dependencies = [
 
 [[package]]
 name = "reddv-web"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "opus",
  "rcgen",

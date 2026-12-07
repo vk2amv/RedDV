@@ -30,7 +30,7 @@ resolver = "2"
 members = ["crates/reddv-core", "crates/reddv-app", "crates/reddv-web", "crates/reddv-testplugin"]
 
 [workspace.package]
-version = "0.1.0"
+version = "0.1.1"
 edition = "2021"
 publish = false
 license = "CPAL-1.0"
