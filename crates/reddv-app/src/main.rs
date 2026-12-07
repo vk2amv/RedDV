@@ -171,13 +171,15 @@ fn search_talkgroups(state: State<'_, Shared>, filter: String) -> Vec<Talkgroup>
     state.session.lock().unwrap().search_talkgroups(&filter)
 }
 
-/// The BrandMeister masters from the downloaded master list (empty before
-/// the first download), for the master pickers.
+/// The BrandMeister masters for the master pickers: the downloaded master
+/// list, or before the first download the copy built into RedDV, so the
+/// setup wizard never has to wait for a download.
 #[tauri::command(async)]
 fn bm_masters(state: State<'_, Shared>) -> Vec<reddv_core::catalog::BmMaster> {
-    reddv_core::lists_db::ListsDb::open(&state.data_dir)
+    let downloaded = reddv_core::lists_db::ListsDb::open(&state.data_dir)
         .map(|db| reddv_core::catalog::parse_bm_masters(&db.text("BMhosts.txt")))
-        .unwrap_or_default()
+        .unwrap_or_default();
+    if downloaded.is_empty() { reddv_core::catalog::builtin_bm_masters() } else { downloaded }
 }
 
 #[tauri::command]

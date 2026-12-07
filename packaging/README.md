@@ -4,7 +4,7 @@
 
 **Every tag is published to users.** A pushed tag goes straight to the Harvey Labs APT repository, and machines with RedDV installed get it with their next `apt upgrade`.
 
-1. Set the version in the workspace `Cargo.toml` (`[workspace.package] version`), for example `0.2.0`, and merge that to `master`.
+1. Set the version in the workspace `Cargo.toml` (`[workspace.package] version`), for example `0.2.0`. Refresh the built-in BrandMeister master list, which the setup wizard uses until the first download: `curl -fsS https://api.brandmeister.network/v2/master -o assets/bm-masters.json`. Merge that to `master`.
 2. Run the workflow by hand on `master` (Actions › Release › Run workflow). It builds and tests everything, including an upgrade from the published version, and publishes nothing.
 3. When that run is green, tag the commit `v0.2.0` and push the tag.
 

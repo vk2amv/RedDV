@@ -316,6 +316,15 @@ pub struct BmMaster {
     pub address: String,
 }
 
+/// The BrandMeister master list built into RedDV (`assets/bm-masters.json`, the
+/// API's `/v2/master` as fetched), used until the first download. It is a
+/// committed snapshot, not fetched at build time, so a commit always builds
+/// the same files. Refresh it before a release:
+/// `curl -fsS https://api.brandmeister.network/v2/master -o assets/bm-masters.json`.
+pub fn builtin_bm_masters() -> Vec<BmMaster> {
+    parse_bm_masters(include_str!("../../../assets/bm-masters.json"))
+}
+
 /// The BrandMeister masters, by number; entries without an address are left out.
 pub fn parse_bm_masters(text: &str) -> Vec<BmMaster> {
     let Ok(serde_json::Value::Array(items)) = serde_json::from_str(text) else { return Vec::new() };
@@ -335,6 +344,13 @@ pub fn parse_bm_masters(text: &str) -> Vec<BmMaster> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_built_in_master_list_parses() {
+        let m = builtin_bm_masters();
+        assert!(m.len() >= 20, "only {} masters", m.len());
+        assert!(m.iter().any(|m| m.id == 5051 && m.country == "AU"));
+    }
 
     #[test]
     fn bm_masters_from_the_api_json() {

@@ -226,7 +226,7 @@ function wizField(f) {
     const why = el("span", { className: "why" });
     let wrap;
     const p = bmMasterPicker(id, v || "", (val) => { wiz.values[f.key] = val.trim(); wiz.touched.add(f.key); if (wrap) wizMark(wrap, f); }, false);
-    wrap = el("div", { className: "wiz-field" }, el("label", { htmlFor: id, textContent: f.label }), p.box,
+    wrap = el("div", { className: "wiz-field" }, el("label", { htmlFor: p.sel.id, textContent: f.label }), p.box,
       el("span", { className: "help", textContent: f.help || "" }), why);
     wrap.dataset.key = f.key;
     if (wiz.tried) wizMark(wrap, f);

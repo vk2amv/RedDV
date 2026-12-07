@@ -1465,8 +1465,12 @@ function portPicker(id, current, onChange) {
 // ------------------------------------------------------------------ BrandMeister master picker
 // The masters from the downloaded master list, named by number and country,
 // plus (unless `other` is false, as in the wizard) "Other address…" for a host
-// name or a master not in the list. The text box (id `id`) always holds the
-// address that is saved; it is shown alone when the list has not been downloaded.
+// name or a master not in the list. Always a drop-down. RedDV has a built-in
+// copy of the list for the first start; should even that be missing, it says
+// the list is not downloaded yet, looks again every 2 s for as long as it is
+// on screen, and offers Try again when no download is running.
+// The text box (id `id`) holds the address that is saved; it is shown only
+// for "Other address…".
 let bmMasterCache = null;
 const regionName = (() => {
   try {
@@ -1476,22 +1480,19 @@ const regionName = (() => {
 })();
 function bmMasterPicker(id, current, onChange, other = true) {
   const OTHER = "\u0000other";
-  const sel = el("select", { id: `${id}-pick`, hidden: true });
-  const input = el("input", { id, type: "text", value: current || "", autocomplete: "off", spellcheck: false, placeholder: "IP address or host name" });
-  const sync = () => { input.hidden = !sel.hidden && sel.value !== OTHER; };
-  (async () => {
-    if (!bmMasterCache?.length) bmMasterCache = await invoke("bm_masters").catch(() => []);
-    // No list yet: on first start it is still downloading (no download-cache
-    // on Linux). Keep the text box and look again every 2 s for 3 minutes,
-    // while the picker is on screen and nothing has been typed.
-    for (let i = 0; !bmMasterCache.length && i < 90; i++) {
-      input.placeholder = "Master list downloading… or type an IP address";
-      await new Promise((r) => setTimeout(r, 2000));
-      if (!input.isConnected || (input.value.trim() && !other)) break;
-      bmMasterCache = await invoke("bm_masters").catch(() => []);
-    }
-    input.placeholder = "IP address or host name";
-    if (!bmMasterCache.length || !input.isConnected) return;
+  const sel = el("select", { id: `${id}-pick` });
+  const input = el("input", { id, type: "text", value: current || "", autocomplete: "off", spellcheck: false, placeholder: "IP address or host name", hidden: true });
+  const retry = el("button", { type: "button", className: "btn small", textContent: "Try again", hidden: true });
+  const sync = () => { input.hidden = sel.value !== OTHER; };
+  const otherOption = (cur, known) => el("option", { value: OTHER, textContent: cur && !known ? `Other address (${cur})` : "Other address…" });
+  // No list yet: one disabled line saying why, plus "Other address…" in Setup
+  const waiting = (text) => {
+    const cur = input.value.trim();
+    sel.replaceChildren(el("option", { value: "", disabled: true, textContent: text }), ...(other ? [otherOption(cur, false)] : []));
+    sel.value = other && cur ? OTHER : "";
+    sync();
+  };
+  const fill = () => {
     const masters = bmMasterCache.map((m) => ({ ...m, place: regionName(m.country) }))
       .sort((a, b) => a.place.localeCompare(b.place) || a.id - b.id);
     const cur = input.value.trim();
@@ -1500,12 +1501,29 @@ function bmMasterPicker(id, current, onChange, other = true) {
     sel.replaceChildren(
       ...(choose ? [el("option", { value: "", textContent: "Choose your nearest master…" })] : []),
       ...masters.map((m) => el("option", { value: m.address, textContent: `${m.id} · ${m.place}` })),
-      ...(other ? [el("option", { value: OTHER, textContent: cur && !known ? `Other address (${cur})` : "Other address…" })] : []));
+      ...(other ? [otherOption(cur, known)] : []));
     sel.value = known ? cur : choose ? "" : OTHER;
     if (!other && !known && cur) { input.value = ""; onChange?.(""); }
-    sel.hidden = false;
+    retry.hidden = true;
     sync();
+  };
+  (async () => {
+    if (!bmMasterCache?.length) bmMasterCache = await invoke("bm_masters").catch(() => []);
+    while (!bmMasterCache.length) {
+      const running = (await invoke("update_progress").catch(() => null))?.running;
+      waiting(running ? "Downloading the master list…" : "The master list is not downloaded yet");
+      retry.hidden = !!running;
+      await new Promise((r) => setTimeout(r, 2000));
+      if (!sel.isConnected) return;
+      bmMasterCache = await invoke("bm_masters").catch(() => []);
+    }
+    fill();
   })();
+  retry.addEventListener("click", () => {
+    retry.hidden = true;
+    waiting("Downloading the master list…");
+    invoke("update_start", { group: "dmr" }).catch((e) => toast(String(e), true));
+  });
   sel.addEventListener("change", () => {
     if (sel.value === OTHER) { sync(); input.focus(); return; }
     input.value = sel.value;
@@ -1513,7 +1531,7 @@ function bmMasterPicker(id, current, onChange, other = true) {
     onChange?.(sel.value);
   });
   input.addEventListener("input", () => onChange?.(input.value));
-  return { box: el("div", { className: "master-picker" }, sel, input), sel, input };
+  return { box: el("div", { className: "master-picker" }, sel, input, retry), sel, input };
 }
 
 // ------------------------------------------------------------------ setup dialog

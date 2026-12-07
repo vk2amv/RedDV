@@ -69,7 +69,10 @@ pub enum Group {
 }
 
 impl Group {
-    pub const ALL: [Group; 6] = [Group::Lists, Group::DStar, Group::Callers, Group::Dmr, Group::Fusion, Group::Allstar];
+    /// In download order. The BrandMeister and FreeDMR masters (a few kB)
+    /// come before the call database (RadioID, 17 MB plus the import): on
+    /// the first start the setup wizard's master picker waits for them.
+    pub const ALL: [Group; 6] = [Group::Lists, Group::Dmr, Group::DStar, Group::Callers, Group::Fusion, Group::Allstar];
 
     pub fn label(self) -> &'static str {
         match self {
