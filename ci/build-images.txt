@@ -1,8 +1,7 @@
 # The images the release builds run in, pinned by digest.
 #
 #   stock     the distribution's own image. The GitHub release workflow builds
-#             in it (installing the build tools each run), and the Forgejo
-#             verify job installs the published packages in it.
+#             in it (installing the build tools each run).
 #   forgejo   the prebuilt Harvey Labs build image the Forgejo package jobs
 #             build in: hub.harvey.id.au/build/gtk-<dist>, which is the stock
 #             image plus the build tools and Rust (repository

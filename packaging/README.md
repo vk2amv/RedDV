@@ -5,25 +5,24 @@
 **Every tag is published to users.** A pushed tag goes straight to the Harvey Labs APT repository, and machines with RedDV installed get it with their next `apt upgrade`.
 
 1. Set the version in the workspace `Cargo.toml` (`[workspace.package] version`), for example `0.2.0`. Refresh the built-in BrandMeister master list, which the setup wizard uses until the first download: `curl -fsS https://api.brandmeister.network/v2/master -o assets/bm-masters.json`. Merge that to `master`.
-2. Run the workflow by hand on `master` (Actions › Release › Run workflow). It builds and tests everything, including an upgrade from the published version, and publishes nothing.
-3. When that run is green, tag the commit `v0.2.0` and push the tag.
+2. Test before tagging: the Forgejo workflow runs only on a tag, and every tag publishes. Test builds locally (`ci/build.sh windows 0.2.0`, or `ci/build.sh deb 0.2.0-1~deb13` in the distribution's image; see below). A CI dry run is a manual run of GitHub's workflow on `master` (Actions › Release › Run workflow), which builds and tests and publishes nothing.
+3. Tag the commit `v0.2.0` and push the tag.
 
 A pre-release is tagged `v0.2.0-rc1` (or `-beta.2`, …). It goes through the same steps as version `0.2.0~rc1` and makes Forgejo and GitHub pre-releases. It reaches users too, because `0.2.0~rc1` is newer than `0.1.0`; `0.2.0` replaces it later.
 
 On Forgejo, `.forgejo/workflows/release.yml`:
 
 1. **Windows:** cross-builds `reddv.exe`, the NSIS installer and the portable zip.
-2. **Linux:** builds a `.deb` per distribution (Debian 12 and 13, Ubuntu 22.04, 24.04 and 26.04), each in that release's own image. It validates each one and install-tests it, upgrading from the published version. Then it publishes the package to that distribution.
-3. **Verify:** installs every package from the repository on a clean container of its distribution.
-4. **The Forgejo release:** publishes the release with every file and `SHA256SUMS`.
+2. **Linux:** builds a `.deb` per distribution (Debian 12 and 13, Ubuntu 22.04, 24.04 and 26.04), each in that release's own build image, and publishes it to that distribution (`publish.sh` validates it first).
+3. **The Forgejo release:** publishes the release with every file and `SHA256SUMS`.
 
 The push mirror sends the tag to GitHub, where `.github/workflows/release.yml` builds its own copies of the files and publishes the GitHub release.
 
 **What is checked:**
 - The workflows refuse any other tag, and a tag that doesn't match the `Cargo.toml` version (`ci/version.sh`).
-- A manual run on a branch builds development versions for testing, and publishes nothing.
+- Only a tag runs the Forgejo workflow; pushes to `master` run nothing. It runs no tests: run them before tagging (`ci/build.sh test`).
 
-**A published version is used up.** A re-run of the tag builds the same files again, but a fixed commit makes different ones, which the repository refuses. If a run fails after publishing, or verify finds a broken package, fix it in a new version. Only the repository administrator can remove or roll back a package.
+**A published version is used up.** A re-run of the tag builds the same files again, but a fixed commit makes different ones, which the repository refuses. If a run fails after publishing, or a published package turns out broken, fix it in a new version. Only the repository administrator can remove or roll back a package.
 
 **Build images:** `ci/build-images.txt` pins them by digest. Forgejo builds in the prebuilt Harvey Labs images (`hub.harvey.id.au/build/gtk-<codename>`, and `build/win-rust` for Windows), which already have the build tools and Rust. GitHub builds in the stock distribution images and installs the tools on each run. Both use `ci/build.sh` and the Rust toolchain in `rust-toolchain.toml`, but the two releases' files are built separately, so their checksums differ: each release's `SHA256SUMS` is for its own files.
 
