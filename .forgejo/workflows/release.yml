@@ -13,8 +13,9 @@
 # GitHub (.github/workflows/release.yml) builds its own release from the same
 # tag.
 #
-# The publishing tooling (HARVEY-LABS-APT-PUBLISHING.md) is used for
-# publish.sh only, which validates every package before uploading it.
+# The publishing tooling (HARVEY-LABS-APT-PUBLISHING.md) gives publish.sh,
+# which validates every package before uploading it, and forgejo-release.py,
+# the Forgejo release (a draft until finish attaches SHA256SUMS).
 #
 # Needs:
 #   secrets.REDDV_LISTS_TOKEN        the RedDV list service build token
@@ -30,8 +31,8 @@ on:
 
 env:
   HL_TOOLS_URL: https://forgejo.harvey.id.au/Lindsay/packages.harveylabs.net-publishing-specs.git
-  HL_TOOLS_REF: v3.0.0
-  HL_TOOLS_COMMIT: aa1fb6128b689a367877cf8b1fe18ec67d47f7a2
+  HL_TOOLS_REF: v4.0.0
+  HL_TOOLS_COMMIT: 15baef3ce298c32da7b3cd975fc59c4a1613dd22
   HL_TOOLS: /tmp/hl-publishing
   CARGO_HOME: /usr/local/cargo
   RUSTUP_HOME: /usr/local/rustup
@@ -49,7 +50,7 @@ jobs:
       version: ${{ steps.plan.outputs.version }}
       deb_version: ${{ steps.plan.outputs.deb_version }}
       matrix: ${{ steps.plan.outputs.matrix }}
-      release_id: ${{ steps.plan.outputs.release_id }}
+      tag: ${{ steps.plan.outputs.tag }}
     steps:
       - name: Check out the tag
         env:
@@ -71,7 +72,19 @@ jobs:
           version=$(sed -n 's/^version=//p' <<< "$out")
           echo "matrix=$(awk '!/^#/ && NF { printf "%s{\"dist\":\"%s\",\"suffix\":\"%s\",\"image\":\"%s\"}", n++ ? "," : "[", $1, $2, $4 } END { print "]" }' ci/build-images.txt)" | tee -a "$GITHUB_OUTPUT"
           ci/release-notes.sh "$version" > notes.md
-          echo "release_id=$(ci/forgejo-release.py create "$(sed -n 's/^tag=//p' <<< "$out")" "RedDV $version" notes.md "$(sed -n 's/^prerelease=//p' <<< "$out")")" | tee -a "$GITHUB_OUTPUT"
+      - name: Get the publishing tooling
+        env:
+          TOKEN: ${{ secrets.PUBLISHING_TOOLS_TOKEN }}
+        run: |
+          set -eu
+          git init -q "$HL_TOOLS"
+          git -C "$HL_TOOLS" -c http.extraHeader="Authorization: token $(printf '%s' "$TOKEN" | tr -d '[:space:]')" fetch -q --depth 1 "$HL_TOOLS_URL" "refs/tags/$HL_TOOLS_REF"
+          test "$(git -C "$HL_TOOLS" rev-parse 'FETCH_HEAD^{commit}')" = "$HL_TOOLS_COMMIT"
+          git -C "$HL_TOOLS" checkout -q FETCH_HEAD
+      - name: Create the draft Forgejo release
+        env:
+          FORGEJO_TOKEN: ${{ forgejo.token }}
+        run: '"$HL_TOOLS/scripts/forgejo-release.py" create "${{ steps.plan.outputs.tag }}" --notes notes.md'
 
   windows:
     needs: plan
@@ -95,10 +108,19 @@ jobs:
           set -eu
           if [ -z "$REDDV_LISTS_TOKEN" ]; then echo "the REDDV_LISTS_TOKEN secret is missing" >&2; exit 1; fi
           ci/build.sh windows "${{ needs.plan.outputs.version }}"
+      - name: Get the publishing tooling
+        env:
+          TOKEN: ${{ secrets.PUBLISHING_TOOLS_TOKEN }}
+        run: |
+          set -eu
+          git init -q "$HL_TOOLS"
+          git -C "$HL_TOOLS" -c http.extraHeader="Authorization: token $(printf '%s' "$TOKEN" | tr -d '[:space:]')" fetch -q --depth 1 "$HL_TOOLS_URL" "refs/tags/$HL_TOOLS_REF"
+          test "$(git -C "$HL_TOOLS" rev-parse 'FETCH_HEAD^{commit}')" = "$HL_TOOLS_COMMIT"
+          git -C "$HL_TOOLS" checkout -q FETCH_HEAD
       - name: Attach to the Forgejo release
         env:
           FORGEJO_TOKEN: ${{ forgejo.token }}
-        run: ci/forgejo-release.py attach "${{ needs.plan.outputs.release_id }}" dist/*
+        run: '"$HL_TOOLS/scripts/forgejo-release.py" attach "${{ needs.plan.outputs.tag }}" dist/'
 
   package:
     needs: plan
@@ -142,7 +164,11 @@ jobs:
       - name: Attach to the Forgejo release
         env:
           FORGEJO_TOKEN: ${{ forgejo.token }}
-        run: ci/forgejo-release.py attach "${{ needs.plan.outputs.release_id }}" dist/*.deb
+        run: |
+          set -eu
+          # The release notes name the files with "." for "~", as GitHub shows them
+          for f in dist/*.deb; do n=${f##*/}; mkdir -p release; cp "$f" "release/${n//\~/.}"; done
+          "$HL_TOOLS/scripts/forgejo-release.py" attach "${{ needs.plan.outputs.tag }}" release/
 
   # Once every build is attached: SHA256SUMS, and the draft becomes the release
   finish:
@@ -151,15 +177,16 @@ jobs:
     container:
       image: hub.harvey.id.au/build/win:2026.12.0@sha256:0066e0783c718f5f794f7da90a3fde941b085c1fff28795b89e6a8f12c92a8b3
     steps:
-      - name: Check out the tag
+      - name: Get the publishing tooling
         env:
-          TOKEN: ${{ forgejo.token }}
+          TOKEN: ${{ secrets.PUBLISHING_TOOLS_TOKEN }}
         run: |
           set -eu
-          git init -q . && git remote add origin "${{ forgejo.server_url }}/${{ forgejo.repository }}.git"
-          git -c http.extraHeader="Authorization: token $TOKEN" fetch -q --depth 1 origin "${{ forgejo.sha }}"
-          git checkout -q --detach FETCH_HEAD
+          git init -q "$HL_TOOLS"
+          git -C "$HL_TOOLS" -c http.extraHeader="Authorization: token $(printf '%s' "$TOKEN" | tr -d '[:space:]')" fetch -q --depth 1 "$HL_TOOLS_URL" "refs/tags/$HL_TOOLS_REF"
+          test "$(git -C "$HL_TOOLS" rev-parse 'FETCH_HEAD^{commit}')" = "$HL_TOOLS_COMMIT"
+          git -C "$HL_TOOLS" checkout -q FETCH_HEAD
       - name: Publish the Forgejo release
         env:
           FORGEJO_TOKEN: ${{ forgejo.token }}
-        run: ci/forgejo-release.py publish "${{ needs.plan.outputs.release_id }}"
+        run: '"$HL_TOOLS/scripts/forgejo-release.py" finish "${{ needs.plan.outputs.tag }}"'
